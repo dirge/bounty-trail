@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(code) {
+      return exists(/databases/$(database)/documents/games/$(code)/players/$(request.auth.uid));
+    }
+
+    match /games/{code} {
+      // Lecture d'une partie par son code seulement (pas de liste).
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && code.matches('[A-Z]{4}')
+        && request.resource.data.keys().hasOnly(['hostUid', 'fugitiveUid', 'status', 'createdAt'])
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.fugitiveUid == null;
+      // Seul l'organisateur change le fugitif, et seulement vers un joueur de la partie.
+      allow update: if signedIn()
+        && resource.data.hostUid == request.auth.uid
+        && resource.data.status == 'lobby'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fugitiveUid'])
+        && (request.resource.data.fugitiveUid == null
+            || exists(/databases/$(database)/documents/games/$(code)/players/$(request.resource.data.fugitiveUid)));
+
+      match /players/{uid} {
+        allow read: if signedIn() && isMember(code);
+        // On ne crée / modifie / supprime que sa propre fiche.
+        allow create: if signedIn() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 20
+          && get(/databases/$(database)/documents/games/$(code)).data.status == 'lobby';
+        allow update: if signedIn() && uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 20;
+        allow delete: if signedIn() && uid == request.auth.uid;
+      }
+    }
+
+    // Tout le reste est interdit (la position du fugitif viendra plus tard,
+    // écrite et lue uniquement via Cloud Functions).
+    match /{document=**} { allow read, write: if false; }
+  }
+}
