@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
@@ -43,8 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ));
     } on GameException catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Erreur de connexion, réessaie.');
+    } on FirebaseException catch (e) {
+      if (mounted) setState(() => _error = 'Erreur Firebase (${e.plugin}/${e.code}) : ${e.message}');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Erreur de connexion : $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
