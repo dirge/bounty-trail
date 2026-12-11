@@ -31,7 +31,9 @@ service cloud.firestore {
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 20
-          && get(/databases/$(database)/documents/games/$(code)).data.status == 'lobby';
+          // getAfter: à la création d'une partie, la fiche de l'organisateur est
+          // écrite dans le même lot que la partie, qui n'existe pas encore avant.
+          && getAfter(/databases/$(database)/documents/games/$(code)).data.status == 'lobby';
         allow update: if signedIn() && uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
           && request.resource.data.name is string
