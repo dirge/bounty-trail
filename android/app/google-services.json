@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "46424127421",
+    "project_id": "bounty-trail",
+    "storage_bucket": "bounty-trail.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:46424127421:android:874b5504a4d4fe9fb2c4d4",
+        "android_client_info": {
+          "package_name": "app.bountytrail.bounty_trail"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCveVxFs0jnf3gd9IkcLyO-2pXlKnT_RKc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
