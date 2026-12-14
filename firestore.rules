@@ -24,7 +24,8 @@ service cloud.firestore {
             || exists(/databases/$(database)/documents/games/$(code)/players/$(request.resource.data.fugitiveUid)));
 
       match /players/{uid} {
-        allow read: if signedIn() && isMember(code);
+        // Sa propre fiche (même absente, pour savoir si on a déjà rejoint) ou celles des co-joueurs.
+        allow read: if signedIn() && (uid == request.auth.uid || isMember(code));
         // On ne crée / modifie / supprime que sa propre fiche.
         allow create: if signedIn() && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
