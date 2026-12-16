@@ -172,16 +172,14 @@ class _GameScreenState extends State<GameScreen> {
         }
       }
     }
-    return Scaffold(
-      appBar: AppBar(title: Text('Partie ${widget.code}')),
-      body: Column(children: [
-        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: children)),
-        // Carte : ma position et, pour un chasseur, le cercle pendant l'apparition.
-        Expanded(
-          flex: 2,
-          child: HuntMap(me: _me, circle: widget.isFugitive ? null : r?.circle),
-        ),
-      ]),
-    );
+    // Pas de Scaffold/AppBar ici : le LobbyScreen qui m'héberge fournit déjà le titre.
+    return Column(children: [
+      Expanded(child: ListView(padding: const EdgeInsets.all(16), children: children)),
+      // Carte : ma position et, pour un chasseur, le cercle pendant l'apparition.
+      Expanded(
+        flex: 2,
+        child: HuntMap(me: _me, circle: widget.isFugitive ? null : r?.circle),
+      ),
+    ]);
   }
 }
