@@ -43,3 +43,38 @@ test('le cercle contient la position du fugitif', () => {
     assert.ok(d < c.radiusM);
   }
 });
+
+test('durée et intervalle paramétrables', () => {
+  const cfg = s.configOf({ huntMin: 60, revealEveryMin: 15 });
+  assert.deepEqual(s.revealOffsets(cfg).map((o) => o / MIN), [0, 15, 30, 45, 50, 55]);
+  assert.equal(s.diameterAt(10 * MIN, cfg), 300);
+  assert.equal(s.diameterAt(30 * MIN, cfg), 250);
+  assert.equal(s.diameterAt(45 * MIN, cfg), 150);
+  assert.equal(s.state(T0, T0 + 70 * MIN - 1, cfg).phase, 'hunt');
+  assert.equal(s.state(T0, T0 + 70 * MIN, cfg).phase, 'over');
+  assert.equal(s.state(T0, T0 + 40 * MIN, cfg).nextRevealAt, T0 + 55 * MIN);
+});
+
+test('chasse courte : le dernier quart d\'heure est plafonné au tiers de la durée', () => {
+  const cfg = s.configOf({ huntMin: 30, revealEveryMin: 10 });
+  assert.equal(cfg.lastQuarterMs, 10 * MIN);
+  assert.deepEqual(s.revealOffsets(cfg).map((o) => o / MIN), [0, 10, 20, 25]);
+  assert.equal(s.diameterAt(19 * MIN, cfg), 250);
+  assert.equal(s.diameterAt(20 * MIN, cfg), 150);
+});
+
+test('valeurs par défaut pour une ancienne partie sans paramètres', () => {
+  assert.deepEqual(s.revealOffsets(s.configOf({})), s.revealOffsets());
+  assert.equal(s.configOf({}).huntMs, 90 * MIN);
+});
+
+test('validation des bornes et des entiers', () => {
+  assert.equal(s.validateConfig({ huntMin: 90, revealEveryMin: 10 }), null);
+  for (const bad of [
+    { huntMin: 19, revealEveryMin: 10 }, { huntMin: 241, revealEveryMin: 10 },
+    { huntMin: 90, revealEveryMin: 4 }, { huntMin: 90, revealEveryMin: 31 },
+    { huntMin: 90.5, revealEveryMin: 10 }, { huntMin: '90', revealEveryMin: 10 },
+    { huntMin: 90, revealEveryMin: null }, { huntMin: NaN, revealEveryMin: 10 },
+  ]) assert.notEqual(s.validateConfig(bad), null, JSON.stringify(bad));
+  assert.throws(() => s.configOf({ huntMin: 5 }));
+});

@@ -11,7 +11,12 @@ service cloud.firestore {
       allow get: if signedIn();
       allow create: if signedIn()
         && code.matches('[A-Z]{4}')
-        && request.resource.data.keys().hasOnly(['hostUid', 'fugitiveUid', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['hostUid', 'fugitiveUid', 'status', 'createdAt', 'huntMin', 'revealEveryMin'])
+        // Paramètres de partie : entiers dans les mêmes bornes que functions/schedule.js.
+        && request.resource.data.huntMin is int
+        && request.resource.data.huntMin >= 20 && request.resource.data.huntMin <= 240
+        && request.resource.data.revealEveryMin is int
+        && request.resource.data.revealEveryMin >= 5 && request.resource.data.revealEveryMin <= 30
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.status == 'lobby'
         && request.resource.data.fugitiveUid == null;
