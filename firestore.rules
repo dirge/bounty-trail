@@ -42,10 +42,26 @@ service cloud.firestore {
           && request.resource.data.name.size() <= 20;
         allow delete: if signedIn() && uid == request.auth.uid;
       }
+
+      // Positions GPS (fugitif ET chasseurs) : chacun écrit la sienne pendant la
+      // partie, personne ne les lit côté client. Seules les Cloud Functions
+      // (Admin SDK) y accèdent : le cercle du fugitif sort par getReveal, et
+      // les chasseurs ne voient jamais la position des autres chasseurs.
+      match /positions/{uid} {
+        allow read: if false;
+        allow create, update: if signedIn() && uid == request.auth.uid
+          && isMember(code)
+          && get(/databases/$(database)/documents/games/$(code)).data.status == 'running'
+          && request.resource.data.keys().hasOnly(['lat', 'lng', 'accuracy', 'at'])
+          && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+          && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+          && request.resource.data.accuracy is number
+          && request.resource.data.at == request.time;
+        allow delete: if false;
+      }
     }
 
-    // Tout le reste est interdit (la position du fugitif viendra plus tard,
-    // écrite et lue uniquement via Cloud Functions).
+    // Tout le reste est interdit (dont games/{code}/reveals, réservé aux Cloud Functions).
     match /{document=**} { allow read, write: if false; }
   }
 }

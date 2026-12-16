@@ -14,4 +14,16 @@ void main() {
     expect(GameService.isValidCode('AB1D'), isFalse);
     expect(GameService.isValidCode('ABC'), isFalse);
   });
+
+  test('lecture de la réponse getReveal', () {
+    final r = Reveal.fromMap({
+      'phase': 'hunt',
+      'circle': {'lat': 48.85, 'lng': 2.35, 'radiusM': 150},
+      'revealEndsAt': 1000,
+      'nextRevealAt': null,
+    });
+    expect(r.circle!.radiusM, 150);
+    expect(r.nextRevealAt, isNull);
+    expect(Reveal.fromMap({'phase': 'headstart', 'circle': null}).circle, isNull);
+  });
 }

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 /// Une partie en salle d'attente.
@@ -19,6 +20,46 @@ class Game {
       hostUid: d['hostUid'] as String,
       fugitiveUid: d['fugitiveUid'] as String?,
       status: d['status'] as String,
+    );
+  }
+}
+
+/// Cercle approximatif du fugitif, tel que servi par la Cloud Function getReveal.
+class Circle {
+  Circle({required this.lat, required this.lng, required this.radiusM});
+
+  final double lat;
+  final double lng;
+  final double radiusM;
+}
+
+/// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
+/// le cercle (jamais pour le fugitif).
+class Reveal {
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.reason});
+
+  final String phase; // headstart | hunt | over
+  final Circle? circle;
+  final DateTime? nextRevealAt;
+  final DateTime? revealEndsAt;
+  final String? reason;
+
+  static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
+
+  factory Reveal.fromMap(Map<Object?, Object?> m) {
+    final c = m['circle'] as Map<Object?, Object?>?;
+    return Reveal(
+      phase: m['phase'] as String,
+      circle: c == null
+          ? null
+          : Circle(
+              lat: (c['lat'] as num).toDouble(),
+              lng: (c['lng'] as num).toDouble(),
+              radiusM: (c['radiusM'] as num).toDouble(),
+            ),
+      nextRevealAt: _ms(m['nextRevealAt']),
+      revealEndsAt: _ms(m['revealEndsAt']),
+      reason: m['reason'] as String?,
     );
   }
 }
@@ -45,6 +86,7 @@ class GameService {
   static const _alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
   FirebaseFirestore get _db => FirebaseFirestore.instance;
+  FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'europe-west1');
   FirebaseAuth get _auth => FirebaseAuth.instance;
 
   String? get currentUid => _auth.currentUser?.uid;
@@ -120,6 +162,35 @@ class GameService {
       .map((s) => s.docs.map((d) => Player(uid: d.id, name: d.data()['name'] as String)).toList());
 
   Future<void> setFugitive(String code, String? uid) => _game(code).update({'fugitiveUid': uid});
+
+  /// L'organisateur lance la partie (Cloud Function : vérifie fugitif et effectif).
+  Future<void> startGame(String code) async {
+    try {
+      await _functions.httpsCallable('startGame').call({'code': code});
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(e.message ?? 'Impossible de lancer la partie.');
+    }
+  }
+
+  Future<Reveal> getReveal(String code) async {
+    try {
+      final res = await _functions.httpsCallable('getReveal').call({'code': code});
+      return Reveal.fromMap(res.data as Map<Object?, Object?>);
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(e.message ?? 'Erreur de connexion.');
+    }
+  }
+
+  /// Envoie ma position. Personne ne peut la relire côté client (voir firestore.rules).
+  Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {
+    final uid = await ensureSignedIn();
+    await _game(code).collection('positions').doc(uid).set({
+      'lat': lat,
+      'lng': lng,
+      'accuracy': accuracy,
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
 
   Future<void> leave(String code) async {
     final uid = await ensureSignedIn();
