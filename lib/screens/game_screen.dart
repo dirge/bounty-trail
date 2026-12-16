@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
 import '../services/location_service.dart';
+import '../widgets/background_setup.dart';
 import '../widgets/hunt_map.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
@@ -61,6 +62,10 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
     setState(() => _access = access);
     if (access != LocationAccess.granted) return;
+    // Permissions pour continuer écran verrouillé (Android) ; le jeu démarre même si on les remet à plus tard.
+    await showBackgroundSetup(context, _location);
+    if (!mounted || _reveal?.phase == 'over') return;
+    _gps?.cancel();
     _gps = _location.positions().listen((p) {
       if (mounted) {
         setState(() {
@@ -99,7 +104,11 @@ class _GameScreenState extends State<GameScreen> {
       final target = r.circle != null ? r.revealEndsAt : r.nextRevealAt;
       if (target != null) wait = target.difference(now) + const Duration(milliseconds: 500);
       if (r.reason == 'no-position' || r.reason == 'stale-position') wait = const Duration(seconds: 3);
-      if (r.phase == 'over') return;
+      if (r.phase == 'over') {
+        // Fin de partie : on arrête le suivi (et donc le service de premier plan et sa notification).
+        _stopTracking();
+        return;
+      }
     } on GameException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -108,9 +117,15 @@ class _GameScreenState extends State<GameScreen> {
     _poll = Timer(wait, _refresh);
   }
 
+  void _stopTracking() {
+    _gps?.cancel();
+    _gps = null;
+    _heartbeat?.cancel();
+  }
+
   @override
   void dispose() {
-    _gps?.cancel();
+    _stopTracking();
     _poll?.cancel();
     _tick?.cancel();
     _heartbeat?.cancel();
