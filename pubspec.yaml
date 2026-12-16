@@ -40,6 +40,8 @@ dependencies:
   cloud_firestore: ^7.2.0
   geolocator: ^14.2.0
   cloud_functions: ^7.2.0
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
 
 dev_dependencies:
   flutter_test:

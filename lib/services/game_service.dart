@@ -36,13 +36,14 @@ class Circle {
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.reason});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.reason, this.serverNow});
 
   final String phase; // headstart | hunt | over
   final Circle? circle;
   final DateTime? nextRevealAt;
   final DateTime? revealEndsAt;
   final String? reason;
+  final DateTime? serverNow; // horloge du serveur au moment de la réponse
 
   static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
 
@@ -60,6 +61,7 @@ class Reveal {
       nextRevealAt: _ms(m['nextRevealAt']),
       revealEndsAt: _ms(m['revealEndsAt']),
       reason: m['reason'] as String?,
+      serverNow: _ms(m['now']),
     );
   }
 }
