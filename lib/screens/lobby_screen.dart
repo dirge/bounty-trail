@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
+import 'game_screen.dart';
 
 class LobbyScreen extends StatelessWidget {
   const LobbyScreen({super.key, required this.service, required this.code});
@@ -22,6 +23,9 @@ class LobbyScreen extends StatelessWidget {
           final game = gameSnap.data;
           if (game == null) return const Center(child: Text("Cette partie n'existe plus."));
           final myUid = service.currentUid;
+          if (game.status == 'running') {
+            return GameScreen(service: service, code: code, isFugitive: myUid == game.fugitiveUid);
+          }
           final isHost = myUid == game.hostUid;
           return StreamBuilder<List<Player>>(
             stream: service.watchPlayers(code),
@@ -50,6 +54,20 @@ class LobbyScreen extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 16),
+                  if (isHost)
+                    FilledButton(
+                      onPressed: game.fugitiveUid != null && players.length >= 2
+                          ? () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                await service.startGame(code);
+                              } on GameException catch (e) {
+                                messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                              }
+                            }
+                          : null,
+                      child: const Text('Lancer la partie'),
+                    ),
                   OutlinedButton(
                     onPressed: () async {
                       await service.leave(code);

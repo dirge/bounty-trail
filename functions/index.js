@@ -1,0 +1,80 @@
+'use strict';
+
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, Timestamp } = require('firebase-admin/firestore');
+const schedule = require('./schedule');
+
+initializeApp();
+const db = getFirestore();
+const opts = { region: 'europe-west1' };
+const POSITION_MAX_AGE_MS = 3 * 60 * 1000;
+
+function gameRef(code) {
+  if (typeof code !== 'string' || !/^[A-Z]{4}$/.test(code)) {
+    throw new HttpsError('invalid-argument', 'Code de partie invalide.');
+  }
+  return db.collection('games').doc(code);
+}
+
+function requireAuth(request) {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  return request.auth.uid;
+}
+
+// L'organisateur lance la partie : le fugitif doit être choisi, 2 joueurs minimum.
+exports.startGame = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Partie introuvable.');
+    const game = snap.data();
+    if (game.hostUid !== uid) throw new HttpsError('permission-denied', "Seul l'organisateur lance la partie.");
+    if (game.status !== 'lobby') throw new HttpsError('failed-precondition', 'Partie déjà lancée.');
+    if (!game.fugitiveUid) throw new HttpsError('failed-precondition', 'Choisis un fugitif.');
+    const players = await tx.get(ref.collection('players'));
+    if (players.size < 2) throw new HttpsError('failed-precondition', 'Il faut au moins 2 joueurs.');
+    if (!players.docs.some((d) => d.id === game.fugitiveUid)) {
+      throw new HttpsError('failed-precondition', 'Le fugitif a quitté la partie.');
+    }
+    tx.update(ref, { status: 'running', startedAt: Timestamp.now() });
+  });
+  return { ok: true };
+});
+
+// Seule porte d'accès au cercle du fugitif. Un chasseur n'obtient le cercle que
+// pendant une fenêtre d'apparition ; le même cercle est servi à tous les chasseurs.
+// Le fugitif reçoit le calendrier (pour être prévenu), jamais le cercle.
+exports.getReveal = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const [gameSnap, meSnap] = await Promise.all([ref.get(), ref.collection('players').doc(uid).get()]);
+  if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
+  const game = gameSnap.data();
+  if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+
+  const now = Date.now();
+  const st = schedule.state(game.startedAt.toMillis(), now);
+  const base = { phase: st.phase, now, nextRevealAt: st.nextRevealAt || null };
+  const isFugitive = uid === game.fugitiveUid;
+  if (!st.current) return { ...base, circle: null };
+  base.revealStartsAt = st.current.startsAt;
+  base.revealEndsAt = st.current.endsAt;
+  if (isFugitive) return { ...base, circle: null };
+
+  const revealRef = ref.collection('reveals').doc(String(st.current.index));
+  const circle = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(revealRef);
+    if (existing.exists) return existing.data();
+    const posSnap = await tx.get(ref.collection('positions').doc(game.fugitiveUid));
+    if (!posSnap.exists) return null;
+    const pos = posSnap.data();
+    if (now - pos.at.toMillis() > POSITION_MAX_AGE_MS) return null; // position trop ancienne
+    const c = schedule.makeCircle(pos.lat, pos.lng, st.current.diameterM);
+    tx.set(revealRef, c);
+    return c;
+  });
+  if (!circle) return { ...base, circle: null, reason: 'no-position' };
+  return { ...base, circle: { lat: circle.lat, lng: circle.lng, radiusM: circle.radiusM } };
+});
