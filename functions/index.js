@@ -60,8 +60,15 @@ exports.getReveal = onCall(opts, async (request) => {
   if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
 
   const now = Date.now();
-  const st = schedule.state(game.startedAt.toMillis(), now, schedule.configOf(game));
-  const base = { phase: st.phase, now, nextRevealAt: st.nextRevealAt || null };
+  const cfg = schedule.configOf(game);
+  const st = schedule.state(game.startedAt.toMillis(), now, cfg);
+  // `config` : ce que le serveur applique réellement (affiché dans l'app pour diagnostiquer).
+  const base = {
+    phase: st.phase,
+    now,
+    nextRevealAt: st.nextRevealAt || null,
+    config: { huntMin: cfg.huntMs / 60000, revealEveryMin: cfg.revealEveryMs / 60000 },
+  };
   const isFugitive = uid === game.fugitiveUid;
   if (!st.current) return { ...base, circle: null };
   base.revealStartsAt = st.current.startsAt;
@@ -73,13 +80,13 @@ exports.getReveal = onCall(opts, async (request) => {
     const existing = await tx.get(revealRef);
     if (existing.exists) return existing.data();
     const posSnap = await tx.get(ref.collection('positions').doc(game.fugitiveUid));
-    if (!posSnap.exists) return null;
+    if (!posSnap.exists) return { reason: 'no-position' };
     const pos = posSnap.data();
-    if (now - pos.at.toMillis() > POSITION_MAX_AGE_MS) return null; // position trop ancienne
+    if (now - pos.at.toMillis() > POSITION_MAX_AGE_MS) return { reason: 'stale-position' };
     const c = schedule.makeCircle(pos.lat, pos.lng, st.current.diameterM);
     tx.set(revealRef, c);
     return c;
   });
-  if (!circle) return { ...base, circle: null, reason: 'no-position' };
+  if (circle.reason) return { ...base, circle: null, reason: circle.reason };
   return { ...base, circle: { lat: circle.lat, lng: circle.lng, radiusM: circle.radiusM } };
 });
