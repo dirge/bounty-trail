@@ -80,6 +80,13 @@ class GameException implements Exception {
   String toString() => message;
 }
 
+/// Paramètres de partie par défaut et bornes (en minutes) ; mêmes valeurs que
+/// functions/schedule.js et firestore.rules, qui font foi côté serveur.
+const defaultHuntMin = 90;
+const defaultRevealEveryMin = 10;
+const huntMinRange = (20, 240);
+const revealEveryMinRange = (5, 30);
+
 /// Accès à Firebase : connexion anonyme, création/jonction de partie, lobby.
 /// Les instances Firebase ne sont lues qu'à l'usage, pour faciliter les tests.
 class GameService {
@@ -111,7 +118,7 @@ class GameService {
 
   DocumentReference<Map<String, dynamic>> _game(String code) => _db.collection('games').doc(code);
 
-  Future<String> createGame(String name) async {
+  Future<String> createGame(String name, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
     final uid = await ensureSignedIn();
     for (var attempt = 0; attempt < 10; attempt++) {
       final code = _randomCode();
@@ -123,6 +130,8 @@ class GameService {
             'hostUid': uid,
             'fugitiveUid': null,
             'status': 'lobby',
+            'huntMin': huntMin,
+            'revealEveryMin': revealEveryMin,
             'createdAt': FieldValue.serverTimestamp(),
           });
           tx.set(ref.collection('players').doc(uid), {

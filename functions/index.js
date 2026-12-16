@@ -32,6 +32,11 @@ exports.startGame = onCall(opts, async (request) => {
     const game = snap.data();
     if (game.hostUid !== uid) throw new HttpsError('permission-denied', "Seul l'organisateur lance la partie.");
     if (game.status !== 'lobby') throw new HttpsError('failed-precondition', 'Partie déjà lancée.');
+    const cfgErr = schedule.validateConfig({
+      huntMin: game.huntMin === undefined ? schedule.DEFAULTS.huntMin : game.huntMin,
+      revealEveryMin: game.revealEveryMin === undefined ? schedule.DEFAULTS.revealEveryMin : game.revealEveryMin,
+    });
+    if (cfgErr) throw new HttpsError('failed-precondition', cfgErr);
     if (!game.fugitiveUid) throw new HttpsError('failed-precondition', 'Choisis un fugitif.');
     const players = await tx.get(ref.collection('players'));
     if (players.size < 2) throw new HttpsError('failed-precondition', 'Il faut au moins 2 joueurs.');
@@ -55,7 +60,7 @@ exports.getReveal = onCall(opts, async (request) => {
   if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
 
   const now = Date.now();
-  const st = schedule.state(game.startedAt.toMillis(), now);
+  const st = schedule.state(game.startedAt.toMillis(), now, schedule.configOf(game));
   const base = { phase: st.phase, now, nextRevealAt: st.nextRevealAt || null };
   const isFugitive = uid === game.fugitiveUid;
   if (!st.current) return { ...base, circle: null };

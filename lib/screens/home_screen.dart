@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
@@ -16,6 +17,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _name = TextEditingController();
   final _code = TextEditingController();
+  final _huntMin = TextEditingController(text: '$defaultHuntMin');
+  final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
   bool _busy = false;
   String? _error;
 
@@ -23,6 +26,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _name.dispose();
     _code.dispose();
+    _huntMin.dispose();
+    _revealEveryMin.dispose();
     super.dispose();
   }
 
@@ -53,6 +58,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<String> _create(String name) {
+    final hunt = _parse(_huntMin.text, huntMinRange, 'La durée de la chasse');
+    final every = _parse(_revealEveryMin.text, revealEveryMinRange, "L'intervalle entre apparitions");
+    return widget.service.createGame(name, huntMin: hunt, revealEveryMin: every);
+  }
+
+  int _parse(String text, (int, int) range, String label) {
+    final v = int.tryParse(text.trim());
+    if (v == null || v < range.$1 || v > range.$2) {
+      throw GameException('$label doit être un entier entre ${range.$1} et ${range.$2} minutes.');
+    }
+    return v;
+  }
+
   Future<String> _join(String name) async {
     final code = GameService.normalizeCode(_code.text);
     if (!GameService.isValidCode(code)) throw GameException('Le code a 4 lettres.');
@@ -76,8 +95,30 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: const InputDecoration(labelText: 'Ton pseudo', border: OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
+            TextField(
+              controller: _huntMin,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Durée de la chasse (min)',
+                helperText: 'Après 10 min d\'avance du fugitif',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _revealEveryMin,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Intervalle entre apparitions du cercle (min)',
+                helperText: 'Toutes les 5 min pendant le dernier quart d\'heure',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
             FilledButton(
-              onPressed: _busy ? null : () => _run(widget.service.createGame),
+              onPressed: _busy ? null : () => _run(_create),
               child: const Text('Créer une partie'),
             ),
             const SizedBox(height: 24),
