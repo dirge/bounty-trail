@@ -27,4 +27,18 @@ void main() {
     expect(Reveal.fromMap({'phase': 'headstart', 'circle': null}).circle, isNull);
     expect(Reveal.fromMap({'phase': 'hunt', 'now': 5000}).serverNow!.millisecondsSinceEpoch, 5000);
   });
+
+  test('getReveal : paramètres appliqués par le serveur et raison', () {
+    final r = Reveal.fromMap({
+      'phase': 'hunt',
+      'circle': null,
+      'reason': 'stale-position',
+      'config': {'huntMin': 60, 'revealEveryMin': 5},
+    });
+    expect(r.revealEveryMin, 5);
+    expect(r.huntMin, 60);
+    expect(r.reason, 'stale-position');
+    // Ancien serveur : pas de config.
+    expect(Reveal.fromMap({'phase': 'hunt'}).revealEveryMin, isNull);
+  });
 }
