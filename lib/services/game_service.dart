@@ -163,12 +163,22 @@ class GameService {
 
   Future<void> setFugitive(String code, String? uid) => _game(code).update({'fugitiveUid': uid});
 
+  /// Message lisible pour une erreur de Cloud Function. Un « NOT_FOUND » brut
+  /// (sans message de notre part) veut dire que la fonction n'est pas déployée.
+  static String _functionError(FirebaseFunctionsException e, String fallback) {
+    if (e.code == 'not-found' && (e.message == null || e.message == 'NOT_FOUND')) {
+      return 'Le serveur du jeu est introuvable : les Cloud Functions ne sont pas '
+          'déployées (région europe-west1). Lance « firebase deploy --only functions,firestore:rules ».';
+    }
+    return e.message ?? fallback;
+  }
+
   /// L'organisateur lance la partie (Cloud Function : vérifie fugitif et effectif).
   Future<void> startGame(String code) async {
     try {
       await _functions.httpsCallable('startGame').call({'code': code});
     } on FirebaseFunctionsException catch (e) {
-      throw GameException(e.message ?? 'Impossible de lancer la partie.');
+      throw GameException(_functionError(e, 'Impossible de lancer la partie.'));
     }
   }
 
@@ -177,7 +187,7 @@ class GameService {
       final res = await _functions.httpsCallable('getReveal').call({'code': code});
       return Reveal.fromMap(res.data as Map<Object?, Object?>);
     } on FirebaseFunctionsException catch (e) {
-      throw GameException(e.message ?? 'Erreur de connexion.');
+      throw GameException(_functionError(e, 'Erreur de connexion.'));
     }
   }
 
