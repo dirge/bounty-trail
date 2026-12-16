@@ -21,7 +21,17 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --debug
+      # Gradle télécharge le NDK (~600 Mo) via sdkmanager; le téléchargement
+      # échoue parfois (zip tronqué). On réessaie en supprimant l'installation partielle.
+      - name: Build debug APK (avec nouvelles tentatives)
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --debug; then exit 0; fi
+            echo "Tentative $attempt échouée, nettoyage du NDK partiel puis nouvel essai"
+            rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/*/ "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/.temp 2>/dev/null || true
+            sleep 10
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: bounty-trail-debug-apk
