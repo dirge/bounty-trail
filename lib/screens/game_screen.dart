@@ -8,7 +8,7 @@ import '../services/location_service.dart';
 import '../widgets/hunt_map.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
-/// du fugitif pendant les apparitions (30 s toutes les 10 min, règles v0.3 §5).
+/// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.3 §5).
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key, required this.service, required this.code, required this.isFugitive, this.location});
 
@@ -98,7 +98,7 @@ class _GameScreenState extends State<GameScreen> {
       final now = _now;
       final target = r.circle != null ? r.revealEndsAt : r.nextRevealAt;
       if (target != null) wait = target.difference(now) + const Duration(milliseconds: 500);
-      if (r.reason == 'no-position') wait = const Duration(seconds: 3);
+      if (r.reason == 'no-position' || r.reason == 'stale-position') wait = const Duration(seconds: 3);
       if (r.phase == 'over') return;
     } on GameException catch (e) {
       if (!mounted) return;
@@ -163,6 +163,17 @@ class _GameScreenState extends State<GameScreen> {
           Text('Rayon ${c.radiusM.round()} m', textAlign: TextAlign.center),
           if (r.revealEndsAt != null) Text('Disparaît dans ${_countdown(r.revealEndsAt!)}', textAlign: TextAlign.center),
         ]);
+      } else if (r.reason != null && !widget.isFugitive) {
+        children.addAll([
+          Text('Apparition en cours, mais le cercle est indisponible.',
+              style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+          Text(
+            r.reason == 'stale-position'
+                ? "Le fugitif n'a pas envoyé sa position depuis plus de 3 min (app en arrière-plan, écran verrouillé ou GPS coupé ?)."
+                : "Le fugitif n'a encore envoyé aucune position.",
+            textAlign: TextAlign.center,
+          ),
+        ]);
       } else if (r.nextRevealAt != null) {
         final label = widget.isFugitive ? 'Prochaine apparition du cercle chez les chasseurs' : 'Prochaine apparition du cercle';
         children.add(Text('$label dans ${_countdown(r.nextRevealAt!)}', textAlign: TextAlign.center));
@@ -171,6 +182,17 @@ class _GameScreenState extends State<GameScreen> {
               textAlign: TextAlign.center));
         }
       }
+    }
+    if (r != null) {
+      // Ce que le serveur applique vraiment : permet de repérer des Cloud Functions pas à jour.
+      children.add(const SizedBox(height: 16));
+      children.add(Text(
+        r.revealEveryMin == null
+            ? 'Serveur pas à jour : redéploie les Cloud Functions.'
+            : 'Serveur : cercle toutes les ${r.revealEveryMin} min, chasse de ${r.huntMin} min',
+        style: Theme.of(context).textTheme.bodySmall,
+        textAlign: TextAlign.center,
+      ));
     }
     // Pas de Scaffold/AppBar ici : le LobbyScreen qui m'héberge fournit déjà le titre.
     return Column(children: [
