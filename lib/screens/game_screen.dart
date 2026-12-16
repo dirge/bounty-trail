@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
 import '../services/location_service.dart';
+import '../widgets/hunt_map.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
 /// du fugitif pendant les apparitions (30 s toutes les 10 min, règles v0.3 §5).
@@ -25,7 +27,14 @@ class _GameScreenState extends State<GameScreen> {
   Timer? _poll;
   Timer? _tick;
   LocationAccess? _access;
+  Timer? _heartbeat;
   Reveal? _reveal;
+  LatLng? _me;
+  double _lastAccuracy = 0;
+  DateTime? _lastSent;
+  // Décalage entre l'horloge du serveur et celle du téléphone (les 30 s d'apparition
+  // sont trop courtes pour tolérer une horloge qui avance ou retarde).
+  Duration _skew = Duration.zero;
   String? _error;
 
   @override
@@ -33,6 +42,15 @@ class _GameScreenState extends State<GameScreen> {
     super.initState();
     _startGps();
     _refresh();
+    // Le GPS ne signale pas un joueur immobile : on renvoie sa position toutes les 30 s,
+    // sinon le serveur la juge trop ancienne et ne peut pas fabriquer le cercle.
+    _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
+      final me = _me;
+      final sent = _lastSent;
+      if (me != null && (sent == null || DateTime.now().difference(sent) > const Duration(seconds: 25))) {
+        _send(me.latitude, me.longitude, _lastAccuracy);
+      }
+    });
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -43,14 +61,27 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
     setState(() => _access = access);
     if (access != LocationAccess.granted) return;
-    _gps = _location.positions().listen((p) async {
-      try {
-        await widget.service.sendPosition(widget.code, p.latitude, p.longitude, p.accuracy);
-      } catch (_) {
-        // Un envoi raté est rattrapé par le suivant.
+    _gps = _location.positions().listen((p) {
+      if (mounted) {
+        setState(() {
+          _me = LatLng(p.latitude, p.longitude);
+          _lastAccuracy = p.accuracy;
+        });
       }
+      _send(p.latitude, p.longitude, p.accuracy);
     });
   }
+
+  Future<void> _send(double lat, double lng, double accuracy) async {
+    _lastSent = DateTime.now();
+    try {
+      await widget.service.sendPosition(widget.code, lat, lng, accuracy);
+    } catch (_) {
+      // Un envoi raté est rattrapé par le suivant.
+    }
+  }
+
+  DateTime get _now => DateTime.now().add(_skew);
 
   /// Interroge le serveur, puis programme le prochain appel à l'heure utile.
   Future<void> _refresh() async {
@@ -59,11 +90,12 @@ class _GameScreenState extends State<GameScreen> {
     try {
       final r = await widget.service.getReveal(widget.code);
       if (!mounted) return;
+      if (r.serverNow != null) _skew = r.serverNow!.difference(DateTime.now());
       setState(() {
         _reveal = r;
         _error = null;
       });
-      final now = DateTime.now();
+      final now = _now;
       final target = r.circle != null ? r.revealEndsAt : r.nextRevealAt;
       if (target != null) wait = target.difference(now) + const Duration(milliseconds: 500);
       if (r.reason == 'no-position') wait = const Duration(seconds: 3);
@@ -81,11 +113,12 @@ class _GameScreenState extends State<GameScreen> {
     _gps?.cancel();
     _poll?.cancel();
     _tick?.cancel();
+    _heartbeat?.cancel();
     super.dispose();
   }
 
   String _countdown(DateTime t) {
-    final s = t.difference(DateTime.now()).inSeconds.clamp(0, 1 << 30);
+    final s = t.difference(_now).inSeconds.clamp(0, 1 << 30);
     return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
   }
 
@@ -127,7 +160,6 @@ class _GameScreenState extends State<GameScreen> {
         final c = r.circle!;
         children.addAll([
           Text('Le fugitif est dans ce cercle', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-          Text('${c.lat.toStringAsFixed(5)}, ${c.lng.toStringAsFixed(5)}', textAlign: TextAlign.center),
           Text('Rayon ${c.radiusM.round()} m', textAlign: TextAlign.center),
           if (r.revealEndsAt != null) Text('Disparaît dans ${_countdown(r.revealEndsAt!)}', textAlign: TextAlign.center),
         ]);
@@ -142,7 +174,14 @@ class _GameScreenState extends State<GameScreen> {
     }
     return Scaffold(
       appBar: AppBar(title: Text('Partie ${widget.code}')),
-      body: ListView(padding: const EdgeInsets.all(24), children: children),
+      body: Column(children: [
+        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: children)),
+        // Carte : ma position et, pour un chasseur, le cercle pendant l'apparition.
+        Expanded(
+          flex: 2,
+          child: HuntMap(me: _me, circle: widget.isFugitive ? null : r?.circle),
+        ),
+      ]),
     );
   }
 }
