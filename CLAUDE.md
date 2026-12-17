@@ -1,0 +1,40 @@
+# Bounty Trail — contexte pour Claude
+
+Chasse à l'homme réelle géolocalisée : 1 fugitif, 2-3 chasseurs. MVP Android (Flutter + Firebase), cartes OpenStreetMap (`flutter_map`). Objectif : test interne/fermé Google Play pour un petit groupe d'amis. Répondre en français.
+
+Les règles du jeu (version courante : v0.3) sont dans des fichiers Word du dossier « regles-jeu » du projet Claude de Simon, **pas dans ce dépôt**. Les commentaires du code y renvoient (ex. « règles v0.3 §5 »). En cas de doute sur une règle, demander à Simon.
+
+## Principe de sécurité central
+La logique du cercle et des indices tourne **côté serveur** (Cloud Functions). La position exacte du fugitif n'est jamais envoyée aux chasseurs : les positions ne sont pas lisibles côté client (`firestore.rules`), et `getReveal` ne sert le cercle aux chasseurs que pendant les apparitions. Ne jamais contourner ça côté Flutter.
+
+## Pile et structure
+- `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `background_setup.dart`).
+- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame` et `getReveal` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
+- `firestore.rules`, `firebase.json` : règles et config de déploiement.
+- Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
+- appId Android : `app.bountytrail.bounty_trail`.
+
+## Commandes
+- App : `flutter pub get`, `flutter analyze`, `flutter test`, `flutter run`.
+- **Mode aperçu** (données fictives, sans Firebase ni GPS) : `flutter run -d chrome --dart-define=UI_PREVIEW=true`.
+- Captures d'écran locales : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin/dossier`.
+- Functions : `cd functions && npm install && npm test` (`node --test`, tests dans `schedule.test.js`).
+- Déploiement (plan Blaze requis, Simon le lance lui-même) : `firebase deploy --only functions,firestore:rules --project bounty-trail`.
+
+## CI (GitHub Actions)
+- `build.yml` : `flutter analyze`, `flutter test`, puis `flutter build apk --debug` (artefact `bounty-trail-debug-apk`). Il ne réessaie le build que si l'échec vient du téléchargement du NDK.
+- `screenshots.yml` : génère les PNG de l'aperçu (artefact `captures-ecran`) et commente la PR.
+- Avant de proposer une PR, lancer `flutter analyze` et `flutter test` (et `npm test` si `functions/` change).
+
+## Pièges connus
+- Suivi en arrière-plan : `geolocator` (notification de premier plan) + `permission_handler` **épinglé à ^12** (la 13 exige compileSdk 37, le projet est en 36). Ne pas monter la version sans cela.
+- Les positions du fugitif sont renvoyées toutes les 30 s ; un fugitif immobile donne « no-position ». L'horloge serveur fait foi pour la fenêtre de 30 s.
+- Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
+
+## Reste à faire
+Détresse, sortie de zone, capture, indices, leurres ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+
+## Conventions
+- Ne jamais committer de clés de signature (`*.jks`, `key.properties`) ni de secrets Firebase privés (clés `*-adminsdk-*.json`) ; voir `.gitignore`.
+- Texte de l'interface et commentaires en français.
+- Branches et PR plutôt que commits directs sur `main`.
