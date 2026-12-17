@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'location_service.dart';
+
 /// Une partie en salle d'attente.
 class Game {
   Game({required this.code, required this.hostUid, this.fugitiveUid, required this.status});
@@ -102,6 +104,9 @@ class GameService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'europe-west1');
   FirebaseAuth get _auth => FirebaseAuth.instance;
+
+  /// Service de position imposé (mode aperçu de l'UI) ; null = le vrai GPS.
+  LocationService? get locationOverride => null;
 
   String? get currentUid => _auth.currentUser?.uid;
 

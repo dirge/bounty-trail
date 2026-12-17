@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
 import 'services/game_service.dart';
+import 'services/preview_services.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  runApp(BountyTrailApp(service: GameService()));
+  // Aperçu de l'UI dans Chrome : `flutter run -d chrome --dart-define=UI_PREVIEW=true` (sans Firebase).
+  if (!uiPreview) await Firebase.initializeApp();
+  runApp(BountyTrailApp(service: uiPreview ? PreviewGameService() : GameService()));
 }
 
 class BountyTrailApp extends StatelessWidget {
