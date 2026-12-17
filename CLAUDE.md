@@ -8,7 +8,7 @@ Les règles du jeu (version courante : v0.3) sont dans `docs/regles-du-jeu.docx`
 La logique du cercle et des indices tourne **côté serveur** (Cloud Functions). La position exacte du fugitif n'est jamais envoyée aux chasseurs : les positions ne sont pas lisibles côté client (`firestore.rules`), et `getReveal` ne sert le cercle aux chasseurs que pendant les apparitions. Ne jamais contourner ça côté Flutter.
 
 ## Pile et structure
-- `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `background_setup.dart`).
+- `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `game_panels.dart`, `background_setup.dart`), `theme.dart` (couleurs, polices Barlow).
 - `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame` et `getReveal` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
 - `firestore.rules`, `firebase.json` : règles et config de déploiement.
 - Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
@@ -33,6 +33,11 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## Reste à faire
 Détresse, sortie de zone, capture, indices, leurres ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+
+## Interface
+- Maquette de l'écran de partie (Claude Design, privée, compte de Simon) : https://claude.ai/artifact/MdXLXCyTmo9KkpdDrBgCFr. Le code fait foi pour ce qui est déjà implémenté.
+- Style sombre et tendu : ambre = chasseur, bleu clair = fugitif, rouge réservé au cercle et au danger. Utiliser `AppColors` et `displayStyle` (`lib/theme.dart`), pas de couleurs en dur.
+- Ne pas afficher de bouton pour une fonction qui n'existe pas encore (surtout l'alerte de détresse).
 
 ## Conventions
 - Ne jamais committer de clés de signature (`*.jks`, `key.properties`) ni de secrets Firebase privés (clés `*-adminsdk-*.json`) ; voir `.gitignore`.

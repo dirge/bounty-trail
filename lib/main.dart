@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/home_screen.dart';
 import 'services/game_service.dart';
 import 'services/preview_services.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,10 +22,8 @@ class BountyTrailApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Bounty Trail',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-        useMaterial3: true,
-      ),
+      debugShowCheckedModeBanner: false, // masquerait « Fin dans… » sur les APK de test
+      theme: buildTheme(),
       home: HomeScreen(service: service),
     );
   }

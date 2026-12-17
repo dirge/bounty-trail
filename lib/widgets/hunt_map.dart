@@ -4,18 +4,20 @@ import 'package:latlong2/latlong.dart' hide Circle;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/game_service.dart';
+import '../theme.dart';
 
-/// Carte OpenStreetMap : ma propre position (point bleu) et, pendant une
+/// Carte OpenStreetMap : ma propre position (point de la couleur du rôle) et, pendant une
 /// apparition, le cercle du fugitif. On n'affiche jamais d'autre joueur.
 class HuntMap extends StatefulWidget {
   /// Remplace les tuiles OpenStreetMap par un fond neutre. Réservé aux tests de captures
   /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
   static bool neutralBackground = false;
 
-  const HuntMap({super.key, this.me, this.circle});
+  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter});
 
   final LatLng? me;
   final Circle? circle;
+  final Color meColor;
 
   @override
   State<HuntMap> createState() => _HuntMapState();
@@ -32,7 +34,10 @@ class _HuntMapState extends State<HuntMap> {
     final c = widget.circle;
     if (c != null && old.circle == null) {
       // Le cercle vient d'apparaître : on cadre dessus (et sur moi s'il est là).
-      _fit(c);
+      // Après la mise en page : le bandeau vient de changer de hauteur, donc la carte aussi.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fit(c);
+      });
     } else if (c == null && old.me == null && widget.me != null) {
       _controller.move(widget.me!, 16);
     }
@@ -59,6 +64,7 @@ class _HuntMapState extends State<HuntMap> {
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
+        backgroundColor: const Color(0xFF2A2F31),
         initialCenter: start,
         initialZoom: c != null || me != null ? 16 : 5,
         onMapReady: () {
@@ -68,11 +74,15 @@ class _HuntMapState extends State<HuntMap> {
       ),
       children: [
         if (HuntMap.neutralBackground)
-          const ColoredBox(color: Color(0xFFE8EEF2), child: SizedBox.expand())
+          const ColoredBox(color: Color(0xFF2A2F31), child: SizedBox.expand())
         else
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'app.bountytrail.bounty_trail',
+          // Les tuiles OpenStreetMap sont claires : on les assombrit à l'affichage.
+          darkModeTilesContainerBuilder(
+            context,
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'app.bountytrail.bounty_trail',
+            ),
           ),
         if (c != null)
           CircleLayer(circles: [
@@ -80,9 +90,9 @@ class _HuntMapState extends State<HuntMap> {
               point: LatLng(c.lat, c.lng),
               radius: c.radiusM,
               useRadiusInMeter: true,
-              color: const Color(0x33E53935),
-              borderColor: const Color(0xFFE53935),
-              borderStrokeWidth: 3,
+              color: AppColors.circle.withValues(alpha: 0.3),
+              borderColor: AppColors.circle,
+              borderStrokeWidth: 4,
             ),
           ]),
         if (me != null)
@@ -91,11 +101,11 @@ class _HuntMapState extends State<HuntMap> {
               point: me,
               width: 22,
               height: 22,
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Color(0xFF1E88E5),
+                  color: widget.meColor,
                   shape: BoxShape.circle,
-                  border: Border.fromBorderSide(BorderSide(color: Color(0xFFFFFFFF), width: 3)),
+                  border: const Border.fromBorderSide(BorderSide(color: Color(0xFFFFFFFF), width: 3)),
                 ),
               ),
             ),
@@ -103,10 +113,10 @@ class _HuntMapState extends State<HuntMap> {
         const Align(
           alignment: Alignment.bottomRight,
           child: ColoredBox(
-            color: Color(0xB3FFFFFF),
+            color: AppColors.background,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-              child: Text('© contributeurs OpenStreetMap', style: TextStyle(fontSize: 10, color: Color(0xFF000000))),
+              child: Text('© contributeurs OpenStreetMap', style: TextStyle(fontSize: 11, color: AppColors.muted)),
             ),
           ),
         ),

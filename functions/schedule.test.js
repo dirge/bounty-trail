@@ -30,6 +30,7 @@ test('cercle qui se resserre et cadence de 5 min au dernier quart d\'heure', () 
 });
 
 test('fin de partie', () => {
+  for (const min of [5, 50, 100]) assert.equal(s.state(T0, T0 + min * MIN).huntEndsAt, T0 + 100 * MIN);
   assert.equal(s.state(T0, T0 + 100 * MIN).phase, 'over');
 });
 

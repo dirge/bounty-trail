@@ -16,6 +16,7 @@ class PreviewGameService extends GameService {
   String _code = 'DEMO';
   String _status = 'lobby';
   String? _fugitive;
+  String _phase = 'hunt';
   DateTime _startedAt = DateTime.now();
   final _changes = StreamController<void>.broadcast();
   final _players = <Player>[
@@ -69,13 +70,17 @@ class PreviewGameService extends GameService {
     _changes.add(null);
   }
 
-  /// Pour les captures d'écran : fait comme si la partie avait commencé il y a 31 s,
-  /// donc le cercle est visible à la prochaine interrogation.
-  void skipToCircle() => _startedAt = DateTime.now().subtract(const Duration(seconds: 31));
+  /// Pour les captures d'écran et les tests : fait comme si la chasse avait commencé il y a
+  /// [elapsed] (cercle visible à partir de 30 s), dans la phase [phase].
+  void jumpTo(Duration elapsed, {String phase = 'hunt'}) {
+    _startedAt = DateTime.now().subtract(elapsed);
+    _phase = phase;
+  }
 
   @override
   Future<void> startGame(String code) async {
     _status = 'running';
+    _phase = 'hunt';
     _startedAt = DateTime.now();
     _changes.add(null);
   }
@@ -88,11 +93,12 @@ class PreviewGameService extends GameService {
     final cycleStart = now.subtract(Duration(seconds: t));
     final showing = t >= 30;
     return Reveal(
-      phase: 'hunt',
+      phase: _phase,
       serverNow: now,
       huntMin: defaultHuntMin,
       revealEveryMin: defaultRevealEveryMin,
-      circle: showing ? Circle(lat: _center.$1 + 0.002, lng: _center.$2 + 0.003, radiusM: 300) : null,
+      huntEndsAt: _startedAt.add(const Duration(minutes: defaultHuntMin)),
+      circle: showing && _fugitive != _myUid ? Circle(lat: _center.$1 + 0.002, lng: _center.$2 + 0.003, radiusM: 150) : null,
       nextRevealAt: showing ? null : cycleStart.add(const Duration(seconds: 30)),
       revealEndsAt: showing ? cycleStart.add(const Duration(seconds: 60)) : null,
     );

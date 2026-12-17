@@ -5,7 +5,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:bounty_trail/main.dart';
+import 'package:bounty_trail/screens/game_screen.dart';
 import 'package:bounty_trail/services/preview_services.dart';
+import 'package:bounty_trail/theme.dart';
 import 'package:bounty_trail/widgets/hunt_map.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -14,20 +16,26 @@ import 'package:material_ui/material_ui.dart';
 
 const _dir = String.fromEnvironment('SCREENSHOTS_DIR');
 
-Future<void> _loadFont(String family, String path) async {
-  final bytes = await File(path).readAsBytes();
-  final loader = FontLoader(family)
-    ..addFont(Future.value(ByteData.sublistView(bytes)));
+Future<void> _loadFont(String family, List<String> paths) async {
+  final loader = FontLoader(family);
+  for (final path in paths) {
+    final bytes = await File(path).readAsBytes();
+    loader.addFont(Future.value(ByteData.sublistView(bytes)));
+  }
   await loader.load();
 }
 
 /// Charge les vraies polices du SDK Flutter (sinon flutter_test affiche des carrés).
 Future<void> _loadFonts() async {
+  await _loadFont('Barlow', [
+    for (final w in ['Medium', 'SemiBold', 'Bold']) 'assets/fonts/Barlow-$w.ttf',
+  ]);
+  await _loadFont('BarlowCondensed', ['assets/fonts/BarlowCondensed-Bold.ttf']);
   final root = Platform.environment['FLUTTER_ROOT'];
   if (root == null) return;
   final fonts = '$root/bin/cache/artifacts/material_fonts';
-  await _loadFont('Roboto', '$fonts/Roboto-Regular.ttf');
-  await _loadFont('MaterialIcons', '$fonts/MaterialIcons-Regular.otf');
+  await _loadFont('Roboto', ['$fonts/Roboto-Regular.ttf']);
+  await _loadFont('MaterialIcons', ['$fonts/MaterialIcons-Regular.otf']);
 }
 
 Future<void> _shoot(WidgetTester tester, GlobalKey key, String name) async {
@@ -74,6 +82,7 @@ void main() {
     // Choisir Alice comme fugitive (Toi = chasseur), puis lancer.
     await tester.tap(find.text('Alice'));
     await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500)); // fin de l'animation du bouton
     await _shoot(tester, key, '3-salle-attente-fugitif-choisi');
     await tester.tap(find.text('Lancer la partie'));
     await tester.pump();
@@ -84,13 +93,30 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await _shoot(tester, key, '4-partie-attente-cercle');
 
-    // Le cercle du fugitif apparaît à la prochaine interrogation du serveur (factice).
-    service.skipToCircle();
-    for (var i = 0; i < 35; i++) {
-      await tester.pump(const Duration(seconds: 1));
+    // Autres états de la partie : on recrée l'écran après avoir décalé l'horloge factice.
+    Future<void> game(String name, Duration elapsed, {bool fugitive = false, String phase = 'hunt'}) async {
+      await service.setFugitive('DEMO', fugitive ? 'me' : 'alice');
+      service.jumpTo(elapsed, phase: phase);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(),
+            home: GameScreen(key: ValueKey(name), service: service, code: 'DEMO', isFugitive: fugitive),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      await _shoot(tester, key, name);
     }
-    await tester.pump(const Duration(milliseconds: 500));
-    await _shoot(tester, key, '5-partie-cercle-visible');
+
+    await game('5-partie-cercle-visible', const Duration(seconds: 42));
+    await game('6-partie-terminee', const Duration(minutes: 90), phase: 'over');
+    await game('7-fugitif-avance', const Duration(seconds: 2), fugitive: true, phase: 'headstart');
+    await game('8-fugitif-alerte', const Duration(seconds: 20), fugitive: true);
 
     // Démonter pour arrêter les timers.
     await tester.pumpWidget(const SizedBox());
