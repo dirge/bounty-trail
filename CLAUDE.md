@@ -2,7 +2,7 @@
 
 Chasse à l'homme réelle géolocalisée : 1 fugitif, 2-3 chasseurs. MVP Android (Flutter + Firebase), cartes OpenStreetMap (`flutter_map`). Objectif : test interne/fermé Google Play pour un petit groupe d'amis. Répondre en français.
 
-Les règles du jeu (version courante : v0.3) sont dans des fichiers Word du dossier « regles-jeu » du projet Claude de Simon, **pas dans ce dépôt**. Les commentaires du code y renvoient (ex. « règles v0.3 §5 »). En cas de doute sur une règle, demander à Simon.
+Les règles du jeu (version courante : v0.3) sont dans `docs/regles-du-jeu.docx` (fichier Word). Quand une nouvelle version sort, remplacer ce fichier et mettre à jour le numéro de version ici. Les commentaires du code y renvoient (ex. « règles v0.3 §5 »). En cas de doute sur une règle, demander à Simon.
 
 ## Principe de sécurité central
 La logique du cercle et des indices tourne **côté serveur** (Cloud Functions). La position exacte du fugitif n'est jamais envoyée aux chasseurs : les positions ne sont pas lisibles côté client (`firestore.rules`), et `getReveal` ne sert le cercle aux chasseurs que pendant les apparitions. Ne jamais contourner ça côté Flutter.
