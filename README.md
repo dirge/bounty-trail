@@ -6,7 +6,7 @@ Les règles complètes (v0.3, brouillon) sont dans [`docs/regles-du-jeu.docx`](d
 
 ## Fonctionnement
 1. L'organisateur crée une partie et règle la durée de la chasse (20 à 240 min, 90 par défaut) et l'intervalle entre les apparitions (5 à 30 min, 10 par défaut).
-2. Les autres joueurs rejoignent la salle d'attente avec le code à 4 lettres ; l'organisateur choisit le fugitif et lance la partie.
+2. Les autres joueurs rejoignent la salle d'attente avec le code à 4 lettres ; l'organisateur choisit le fugitif et lance la partie, une fois la localisation active sur tous les téléphones.
 3. Le fugitif a 10 min d'avance.
 4. Pendant la chasse, un cercle contenant le fugitif apparaît 30 s sur la carte des chasseurs, à intervalle régulier. Il rétrécit au fil de la partie (300, 250, puis 150 m de diamètre) et apparaît toutes les 5 min en fin de chasse.
 

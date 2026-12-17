@@ -41,7 +41,9 @@ service cloud.firestore {
           // écrite dans le même lot que la partie, qui n'existe pas encore avant.
           && getAfter(/databases/$(database)/documents/games/$(code)).data.status == 'lobby';
         allow update: if signedIn() && uid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'gpsReady'])
+          // gpsReady : ce téléphone a sa localisation active et autorisée (vérifié par startGame).
+          && (!('gpsReady' in request.resource.data) || request.resource.data.gpsReady is bool)
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 20;

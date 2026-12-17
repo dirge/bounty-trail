@@ -28,6 +28,9 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## Pièges connus
 - Suivi en arrière-plan : `geolocator` (notification de premier plan) + `permission_handler` **épinglé à ^12** (la 13 exige compileSdk 37, le projet est en 36). Ne pas monter la version sans cela.
+- Suivi : `GameScreen` contrôle le GPS toutes les 5 s et relance le flux après une erreur, mais seulement appli visible (Android interdit de démarrer le service depuis l'arrière-plan).
+- Huawei / Honor (constaté sur un P20) : EMUI ferme l'appli écran verrouillé, sauf réglage manuel « Lancement d'applications », impossible à lire depuis l'appli. La salle d'attente l'explique (`device_service.dart`) ; si l'appli est fermée quand même, `session_store.dart` permet de reprendre la partie au redémarrage.
+- `startGame` exige `gpsReady: true` sur toutes les fiches joueur. Ce champ est tenu à jour par la salle d'attente ; une ancienne version de l'appli bloque donc le lancement.
 - Les positions du fugitif sont renvoyées toutes les 30 s ; un fugitif immobile donne « no-position ». L'horloge serveur fait foi pour la fenêtre de 30 s.
 - Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
 

@@ -1,9 +1,13 @@
 package app.bountytrail.bounty_trail
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +26,37 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        // Appelé par lib/services/device_service.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.bountytrail/device")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "manufacturer" -> result.success(Build.MANUFACTURER)
+                    "openLaunchSettings" -> {
+                        openLaunchSettings()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /** Écran « Lancement d'applications » de Huawei (son nom varie selon EMUI), sinon la fiche de l'appli. */
+    private fun openLaunchSettings() {
+        val manager = "com.huawei.systemmanager"
+        val screens = listOf(
+            "$manager.startupmgr.ui.StartupNormalAppListActivity",
+            "$manager.appcontrol.activity.StartupAppControlActivity",
+        )
+        val intents = screens.map { Intent().setComponent(ComponentName(manager, it)) } +
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // Écran absent ou interdit sur ce modèle : on essaie le suivant.
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
