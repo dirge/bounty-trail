@@ -21,6 +21,30 @@ class _HomeScreenState extends State<HomeScreen> {
   final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
   bool _busy = false;
   String? _error;
+  String? _saved; // partie quittée sans la terminer (appli fermée, retour accidentel)
+
+  @override
+  void initState() {
+    super.initState();
+    _resumeOnLaunch();
+  }
+
+  /// Android a pu fermer l'appli en pleine partie : on y retourne sans attendre,
+  /// car la position du joueur n'est plus envoyée.
+  Future<void> _resumeOnLaunch() async {
+    await _loadSaved();
+    if (mounted && _saved != null) await _resume();
+  }
+
+  Future<void> _loadSaved() async {
+    final code = await widget.service.session.currentGame();
+    if (mounted && code != _saved) setState(() => _saved = code);
+  }
+
+  Future<void> _resume() => _open(() async {
+        await widget.service.ensureSignedIn();
+        return _saved!;
+      });
 
   @override
   void dispose() {
@@ -37,16 +61,22 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _error = 'Choisis un pseudo.');
       return;
     }
+    await _open(() => action(name));
+  }
+
+  /// Obtient un code de partie, puis ouvre cette partie.
+  Future<void> _open(Future<String> Function() action) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final code = await action(name);
+      final code = await action();
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => LobbyScreen(service: widget.service, code: code),
       ));
+      await _loadSaved();
     } on GameException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } on FirebaseException catch (e) {
@@ -89,6 +119,13 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const Text("Chasse à l'homme géolocalisée", textAlign: TextAlign.center),
             const SizedBox(height: 24),
+            if (_saved != null) ...[
+              FilledButton(
+                onPressed: _busy ? null : _resume,
+                child: Text('Reprendre la partie $_saved'),
+              ),
+              const SizedBox(height: 24),
+            ],
             TextField(
               controller: _name,
               maxLength: 20,

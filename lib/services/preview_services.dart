@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'game_service.dart';
 import 'location_service.dart';
+import 'session_store.dart';
 
 /// Mode « aperçu de l'interface » (`--dart-define=UI_PREVIEW=true`) : aucun appel à Firebase
 /// ni au GPS, tout est factice. Sert à voir l'UI dans Chrome ; l'appli Android ne l'active jamais.
@@ -21,12 +22,15 @@ class PreviewGameService extends GameService {
   final _changes = StreamController<void>.broadcast();
   final _players = <Player>[
     Player(uid: _myUid, name: 'Toi'),
-    Player(uid: 'alice', name: 'Alice'),
-    Player(uid: 'bob', name: 'Bob'),
+    Player(uid: 'alice', name: 'Alice', gpsReady: true),
+    Player(uid: 'bob', name: 'Bob', gpsReady: true),
   ];
 
   @override
   LocationService? get locationOverride => PreviewLocationService();
+
+  @override
+  final SessionStore session = MemorySessionStore();
 
   @override
   String? get currentUid => _myUid;
@@ -67,6 +71,12 @@ class PreviewGameService extends GameService {
   @override
   Future<void> setFugitive(String code, String? uid) async {
     _fugitive = uid;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> setGpsReady(String code, bool ready) async {
+    _players[0] = Player(uid: _myUid, name: _players[0].name, gpsReady: ready);
     _changes.add(null);
   }
 
@@ -116,6 +126,9 @@ class PreviewGameService extends GameService {
 class PreviewLocationService extends LocationService {
   @override
   Future<LocationAccess> ensureAccess() async => LocationAccess.granted;
+
+  @override
+  Future<LocationAccess> checkAccess() async => LocationAccess.granted;
 
   @override
   Future<BackgroundStatus> backgroundStatus() async =>

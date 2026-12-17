@@ -1,55 +1,176 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../services/device_service.dart';
 import '../services/game_service.dart';
+import '../services/location_service.dart';
+import '../theme.dart';
+import '../widgets/background_setup.dart';
 import 'game_screen.dart';
 
-class LobbyScreen extends StatelessWidget {
-  const LobbyScreen({super.key, required this.service, required this.code});
+/// Salle d'attente, puis partie en cours. C'est ici qu'on vérifie le GPS et les réglages
+/// Android de chaque joueur : la partie ne démarre que si tous les téléphones sont prêts.
+class LobbyScreen extends StatefulWidget {
+  const LobbyScreen({super.key, required this.service, required this.code, this.location, this.device = const DeviceService()});
 
   final GameService service;
   final String code;
+  final LocationService? location;
+  final DeviceService device;
+
+  @override
+  State<LobbyScreen> createState() => _LobbyScreenState();
+}
+
+class _LobbyScreenState extends State<LobbyScreen> {
+  late final LocationService _location = widget.location ?? widget.service.locationOverride ?? LocationService();
+  late final Stream<Game?> _games = widget.service.watchGame(widget.code);
+  late final Stream<List<Player>> _players = widget.service.watchPlayers(widget.code);
+  Game? _running; // la partie, une fois lancée
+  LocationAccess? _access;
+  bool _backgroundReady = true;
+  bool _launchTip = false; // Huawei / Honor : réglage à faire à la main
+  bool? _sentReady; // dernier état enregistré sur ma fiche joueur
+  String? _gpsError;
+  bool _checking = false;
+  bool _starting = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.service.session.saveGame(widget.code);
+    _setup();
+    _loadLaunchTip();
+    // Le joueur peut couper ou activer le GPS à tout moment, y compris depuis le volet Android.
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _setup() async {
+    try {
+      await _location.ensureAccess();
+    } catch (_) {
+      // Le contrôle régulier affichera l'état réel.
+    }
+    await _check();
+    if (_access == LocationAccess.granted) await _setupBackground();
+  }
+
+  Future<void> _loadLaunchTip() async {
+    final tip = await widget.device.closesLockedApps && !await widget.service.session.launchTipDone();
+    if (mounted && tip) setState(() => _launchTip = true);
+  }
+
+  Future<void> _setupBackground() async {
+    if (!mounted) return;
+    await showBackgroundSetup(context, _location);
+    await _check();
+  }
+
+  Future<void> _check() async {
+    // Partie lancée : GameScreen surveille lui-même le GPS.
+    if (_checking || !mounted || _running != null) return;
+    _checking = true;
+    try {
+      final access = await _location.checkAccess();
+      final background = (await _location.backgroundStatus()).complete;
+      if (!mounted) return;
+      if (access != _access || background != _backgroundReady) {
+        setState(() {
+          _access = access;
+          _backgroundReady = background;
+        });
+      }
+      final ready = access == LocationAccess.granted;
+      if (ready != _sentReady) {
+        await widget.service.setGpsReady(widget.code, ready);
+        _sentReady = ready;
+      }
+      if (mounted && _gpsError != null) setState(() => _gpsError = null);
+    } catch (e) {
+      if (mounted) setState(() => _gpsError = "L'état de ton GPS n'a pas pu être envoyé, nouvel essai… ($e)");
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _start() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _starting = true);
+    try {
+      await widget.service.startGame(widget.code);
+    } on GameException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _leave() async {
+    _timer?.cancel();
+    await widget.service.session.clearGame();
+    await widget.service.leave(widget.code);
+    if (mounted) Navigator.of(context).pop();
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Game?>(
-      stream: service.watchGame(code),
+      stream: _games,
       builder: (context, gameSnap) {
-        final game = gameSnap.data;
-        if (!gameSnap.hasError && game != null && game.status == 'running') {
+        if (gameSnap.data?.status == 'running') _running = gameSnap.data;
+        // Une fois la partie lancée, une erreur de connexion à Firestore ne doit pas
+        // fermer l'écran de partie : cela arrêterait l'envoi de la position.
+        final running = _running;
+        if (running != null) {
           // La partie prend tout l'écran : elle a son propre Scaffold, sans AppBar.
-          return GameScreen(service: service, code: code, isFugitive: service.currentUid == game.fugitiveUid);
+          return GameScreen(
+            service: widget.service,
+            code: widget.code,
+            isFugitive: widget.service.currentUid == running.fugitiveUid,
+            location: _location,
+          );
         }
         return Scaffold(
-          appBar: AppBar(title: Text('Partie $code')),
-          body: _lobby(context, gameSnap),
+          appBar: AppBar(title: Text('Partie ${widget.code}')),
+          body: _lobby(gameSnap),
         );
       },
     );
   }
 
-  Widget _lobby(BuildContext context, AsyncSnapshot<Game?> gameSnap) {
+  Widget _lobby(AsyncSnapshot<Game?> gameSnap) {
     if (gameSnap.hasError) return const Center(child: Text('Erreur de connexion.'));
     if (!gameSnap.hasData && gameSnap.connectionState == ConnectionState.waiting) {
       return const Center(child: CircularProgressIndicator());
     }
     final game = gameSnap.data;
-    if (game == null) return const Center(child: Text("Cette partie n'existe plus."));
-    final myUid = service.currentUid;
+    if (game == null) {
+      widget.service.session.clearGame();
+      return const Center(child: Text("Cette partie n'existe plus."));
+    }
+    final myUid = widget.service.currentUid;
     final isHost = myUid == game.hostUid;
     return StreamBuilder<List<Player>>(
-      stream: service.watchPlayers(code),
+      stream: _players,
       builder: (context, playersSnap) {
         final players = playersSnap.data ?? const <Player>[];
+        final waiting = [for (final p in players) if (!p.gpsReady) p.name];
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text('Code à partager : $code',
+            Text('Code à partager : ${widget.code}',
                 style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
             const SizedBox(height: 8),
             Text(
-              isHost
-                  ? 'Touche un joueur pour en faire le fugitif.'
-                  : "L'organisateur choisit le fugitif.",
+              isHost ? 'Touche un joueur pour en faire le fugitif.' : "L'organisateur choisit le fugitif.",
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
@@ -59,35 +180,85 @@ class LobbyScreen extends StatelessWidget {
                   leading: Icon(p.uid == game.fugitiveUid ? Icons.directions_run : Icons.search),
                   title: Text(p.name + (p.uid == myUid ? ' (toi)' : '')),
                   subtitle: Text(p.uid == game.fugitiveUid ? 'Fugitif' : 'Chasseur'),
-                  onTap: isHost ? () => service.setFugitive(code, p.uid) : null,
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(p.gpsReady ? Icons.gps_fixed : Icons.gps_off,
+                        size: 20, color: p.gpsReady ? AppColors.ink : AppColors.error),
+                    const SizedBox(width: 6),
+                    Text(p.gpsReady ? 'GPS prêt' : 'GPS pas prêt',
+                        style: TextStyle(color: p.gpsReady ? AppColors.ink : AppColors.error)),
+                  ]),
+                  onTap: isHost ? () => widget.service.setFugitive(widget.code, p.uid) : null,
                 ),
               ),
             const SizedBox(height: 16),
-            if (isHost)
+            ..._myPhone(),
+            if (isHost) ...[
+              if (waiting.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('En attente du GPS de : ${waiting.join(', ')}', textAlign: TextAlign.center),
+                ),
               FilledButton(
-                onPressed: game.fugitiveUid != null && players.length >= 2
-                    ? () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          await service.startGame(code);
-                        } on GameException catch (e) {
-                          messenger.showSnackBar(SnackBar(content: Text(e.message)));
-                        }
-                      }
-                    : null,
+                onPressed: !_starting && game.fugitiveUid != null && players.length >= 2 && waiting.isEmpty ? _start : null,
                 child: const Text('Lancer la partie'),
               ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: () async {
-                await service.leave(code);
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              child: const Text('Quitter la partie'),
-            ),
+              const SizedBox(height: 12),
+            ],
+            OutlinedButton(onPressed: _leave, child: const Text('Quitter la partie')),
           ],
         );
       },
     );
+  }
+
+  /// Ce qu'il reste à régler sur ce téléphone.
+  List<Widget> _myPhone() {
+    final access = _access;
+    return [
+      if (access != null && access != LocationAccess.granted) ...[
+        Text(access.message, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: () async {
+            await _location.fix(access);
+            await _check();
+          },
+          child: Text(access.actionLabel),
+        ),
+        const SizedBox(height: 16),
+      ] else if (access != null && !_backgroundReady) ...[
+        const Text(
+          'Écran verrouillé, le suivi risque de se couper : il manque un réglage Android.',
+          style: TextStyle(color: AppColors.error),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: _setupBackground, child: const Text('Terminer les réglages')),
+        const SizedBox(height: 16),
+      ],
+      if (_launchTip) ...[
+        const Text(
+          'Ton Huawei ferme les applis écran verrouillé. Dans Paramètres > Batterie > '
+          "Lancement d'applications, désactive la gestion automatique de Bounty Trail "
+          'et laisse les trois options activées.',
+          style: TextStyle(color: AppColors.error),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: widget.device.openLaunchSettings, child: const Text('Ouvrir ce réglage')),
+        TextButton(
+          onPressed: () {
+            widget.service.session.setLaunchTipDone();
+            setState(() => _launchTip = false);
+          },
+          child: const Text("C'est fait"),
+        ),
+        const SizedBox(height: 16),
+      ],
+      if (_gpsError != null) ...[
+        Text(_gpsError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+      ],
+    ];
   }
 }

@@ -4,6 +4,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const schedule = require('./schedule');
+const { notReady } = require('./players');
 
 initializeApp();
 const db = getFirestore();
@@ -22,7 +23,8 @@ function requireAuth(request) {
   return request.auth.uid;
 }
 
-// L'organisateur lance la partie : le fugitif doit être choisi, 2 joueurs minimum.
+// L'organisateur lance la partie : le fugitif doit être choisi, 2 joueurs minimum,
+// et chaque téléphone doit avoir confirmé que sa localisation est active.
 exports.startGame = onCall(opts, async (request) => {
   const uid = requireAuth(request);
   const ref = gameRef(request.data && request.data.code);
@@ -42,6 +44,10 @@ exports.startGame = onCall(opts, async (request) => {
     if (players.size < 2) throw new HttpsError('failed-precondition', 'Il faut au moins 2 joueurs.');
     if (!players.docs.some((d) => d.id === game.fugitiveUid)) {
       throw new HttpsError('failed-precondition', 'Le fugitif a quitté la partie.');
+    }
+    const waiting = notReady(players.docs.map((d) => d.data()));
+    if (waiting.length) {
+      throw new HttpsError('failed-precondition', `GPS pas prêt : ${waiting.join(', ')}. La localisation doit être activée (et l'appli à jour).`);
     }
     tx.update(ref, { status: 'running', startedAt: Timestamp.now() });
   });

@@ -10,7 +10,6 @@ import '../services/location_service.dart';
 import '../services/preview_services.dart' show uiPreview;
 import '../services/vibration_service.dart';
 import '../theme.dart';
-import '../widgets/background_setup.dart';
 import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
 
@@ -29,9 +28,12 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late final LocationService _location = widget.location ?? widget.service.locationOverride ?? LocationService();
   StreamSubscription<dynamic>? _gps;
+  bool _gpsFailed = false; // le suivi a signalé une erreur et n'a plus donné de position depuis
+  bool _checking = false;
+  Timer? _watchdog;
   Timer? _poll;
   Timer? _tick;
   LocationAccess? _access;
@@ -49,13 +51,17 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
-    _startGps();
+    WidgetsBinding.instance.addObserver(this);
+    _checkTracking();
+    _watchdog = Timer.periodic(const Duration(seconds: 5), (_) => _checkTracking());
     _refresh();
     // Le GPS ne signale pas un joueur immobile : on renvoie sa position toutes les 30 s,
     // sinon le serveur la juge trop ancienne et ne peut pas fabriquer le cercle.
     _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
       final me = _me;
       final sent = _lastSent;
+      // GPS coupé : on ne fait pas passer une vieille position pour une position actuelle.
+      if (_access != LocationAccess.granted) return;
       if (me != null && (sent == null || DateTime.now().difference(sent) > const Duration(seconds: 25))) {
         _send(me.latitude, me.longitude, _lastAccuracy);
       }
@@ -67,24 +73,51 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  Future<void> _startGps() async {
-    final access = await _location.ensureAccess();
-    if (!mounted) return;
-    setState(() => _access = access);
-    if (access != LocationAccess.granted) return;
-    // Permissions pour continuer écran verrouillé (Android) ; le jeu démarre même si on les remet à plus tard.
-    await showBackgroundSetup(context, _location);
-    if (!mounted || _reveal?.phase == 'over') return;
-    _gps?.cancel();
-    _gps = _location.positions().listen((p) {
-      if (mounted) {
-        setState(() {
-          _me = LatLng(p.latitude, p.longitude);
-          _lastAccuracy = p.accuracy;
-        });
-      }
-      _send(p.latitude, p.longitude, p.accuracy);
-    });
+  /// Contrôle régulier du suivi : le relance s'il s'est arrêté et signale un GPS coupé.
+  /// Ne demande rien au joueur ; permissions et réglages sont vus dans la salle d'attente.
+  Future<void> _checkTracking() async {
+    if (_checking || _reveal?.phase == 'over') return;
+    _checking = true;
+    try {
+      final access = await _location.checkAccess();
+      if (!mounted || _reveal?.phase == 'over') return;
+      if (access != _access) setState(() => _access = access);
+      // Android interdit de lancer un suivi depuis l'arrière-plan : la relance attend le retour à l'écran.
+      final visible = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
+      if (access != LocationAccess.granted || !visible || (_gps != null && !_gpsFailed)) return;
+      final old = _gps;
+      _gps = null;
+      await old?.cancel();
+      if (!mounted || _reveal?.phase == 'over') return;
+      _gpsFailed = false;
+      _gps = _location.positions().listen(
+        (p) {
+          _gpsFailed = false;
+          if (mounted) {
+            setState(() {
+              _me = LatLng(p.latitude, p.longitude);
+              _lastAccuracy = p.accuracy;
+            });
+          }
+          _send(p.latitude, p.longitude, p.accuracy);
+        },
+        // On garde l'abonnement : Android reprend seul si le GPS est rallumé.
+        onError: (Object _) => _gpsFailed = true,
+        onDone: () => _gpsFailed = true,
+      );
+    } catch (_) {
+      // Vérification impossible pour l'instant : nouvel essai au prochain contrôle.
+    } finally {
+      _checking = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _reveal?.phase == 'over') return;
+    // Les minuteries ont pu être suspendues écran verrouillé : on se remet à jour tout de suite.
+    _checkTracking();
+    _refresh();
   }
 
   Future<void> _send(double lat, double lng, double accuracy) async {
@@ -118,17 +151,24 @@ class _GameScreenState extends State<GameScreen> {
       if (r.phase == 'over') {
         // Fin de partie : on arrête le suivi (et donc le service de premier plan et sa notification).
         _stopTracking();
+        widget.service.session.clearGame();
         return;
       }
     } on GameException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
+    } catch (_) {
+      // Toute autre erreur (réseau coupé écran verrouillé…) ne doit pas arrêter les interrogations.
+      if (!mounted) return;
+      setState(() => _error = 'Connexion perdue, nouvel essai…');
     }
     if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _poll?.cancel(); // deux appels ont pu se croiser (retour à l'écran)
     _poll = Timer(wait, _refresh);
   }
 
   void _stopTracking() {
+    _watchdog?.cancel();
     _gps?.cancel();
     _gps = null;
     _heartbeat?.cancel();
@@ -136,6 +176,7 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopTracking();
     _poll?.cancel();
     _tick?.cancel();
@@ -233,17 +274,10 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _footer(Reveal? r) {
-    final blocked = _access != null && _access != LocationAccess.granted;
-    final String message;
-    if (blocked) {
-      message = _access == LocationAccess.serviceOff
-          ? 'Active la localisation du téléphone pour jouer.'
-          : 'La position est indispensable pour jouer.';
-    } else {
-      message = _hint(r);
-    }
+    final access = _access;
+    final blocked = access != null && access != LocationAccess.granted;
     return GameFooter(
-      message: message,
+      message: blocked ? access.message : _hint(r),
       error: _error,
       // Ce que le serveur applique vraiment : repère des Cloud Functions pas à jour (builds de test).
       debugInfo: !kDebugMode || uiPreview || r == null
@@ -251,16 +285,10 @@ class _GameScreenState extends State<GameScreen> {
           : r.revealEveryMin == null || r.huntEndsAt == null
               ? 'Serveur pas à jour : redéploie les Cloud Functions.'
               : 'Serveur : cercle toutes les ${r.revealEveryMin} min, chasse de ${r.huntMin} min',
-      actionLabel: !blocked
-          ? null
-          : _access == LocationAccess.denied
-              ? 'Autoriser la position'
-              : 'Ouvrir les réglages',
+      actionLabel: blocked ? access.actionLabel : null,
       onAction: () async {
-        if (_access == LocationAccess.deniedForever || _access == LocationAccess.serviceOff) {
-          await _location.openSettings();
-        }
-        await _startGps();
+        await _location.fix(access!);
+        await _checkTracking();
       },
     );
   }

@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'location_service.dart';
+import 'session_store.dart';
 
 /// Une partie en salle d'attente.
 class Game {
@@ -76,10 +77,11 @@ class Reveal {
 }
 
 class Player {
-  Player({required this.uid, required this.name});
+  Player({required this.uid, required this.name, this.gpsReady = false});
 
   final String uid;
   final String name;
+  final bool gpsReady; // localisation active et autorisée sur son téléphone
 }
 
 class GameException implements Exception {
@@ -109,6 +111,9 @@ class GameService {
 
   /// Service de position imposé (mode aperçu de l'UI) ; null = le vrai GPS.
   LocationService? get locationOverride => null;
+
+  /// Partie à reprendre si Android ferme l'appli.
+  SessionStore get session => const SessionStore();
 
   String? get currentUid => _auth.currentUser?.uid;
 
@@ -182,9 +187,19 @@ class GameService {
       .collection('players')
       .orderBy('joinedAt')
       .snapshots()
-      .map((s) => s.docs.map((d) => Player(uid: d.id, name: d.data()['name'] as String)).toList());
+      .map((s) => s.docs.map((d) => Player(
+            uid: d.id,
+            name: d.data()['name'] as String,
+            gpsReady: d.data()['gpsReady'] == true,
+          )).toList());
 
   Future<void> setFugitive(String code, String? uid) => _game(code).update({'fugitiveUid': uid});
+
+  /// Signale aux autres que la localisation de ce téléphone est active (ou ne l'est plus).
+  Future<void> setGpsReady(String code, bool ready) async {
+    final uid = await ensureSignedIn();
+    await _game(code).collection('players').doc(uid).update({'gpsReady': ready});
+  }
 
   /// Message lisible pour une erreur de Cloud Function. Un « NOT_FOUND » brut
   /// (sans message de notre part) veut dire que la fonction n'est pas déployée.

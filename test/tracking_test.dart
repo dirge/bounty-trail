@@ -1,0 +1,138 @@
+import 'dart:async';
+
+import 'package:bounty_trail/screens/game_screen.dart';
+import 'package:bounty_trail/screens/lobby_screen.dart';
+import 'package:bounty_trail/services/game_service.dart';
+import 'package:bounty_trail/services/location_service.dart';
+import 'package:bounty_trail/services/preview_services.dart';
+import 'package:bounty_trail/theme.dart';
+import 'package:bounty_trail/widgets/hunt_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Location extends PreviewLocationService {
+  LocationAccess access = LocationAccess.granted;
+  final streams = <StreamController<Position>>[];
+
+  @override
+  Future<LocationAccess> ensureAccess() async => access;
+  @override
+  Future<LocationAccess> checkAccess() async => access;
+  @override
+  Stream<Position> positions({Duration every = const Duration(seconds: 10)}) {
+    streams.add(StreamController<Position>());
+    return streams.last.stream;
+  }
+}
+
+class _Service extends PreviewGameService {
+  final games = StreamController<Game?>.broadcast();
+  int polls = 0;
+  int sent = 0;
+  bool offline = false;
+
+  @override
+  Stream<Game?> watchGame(String code) => games.stream;
+  @override
+  Future<Reveal> getReveal(String code) async {
+    polls++;
+    if (offline) throw StateError('réseau coupé');
+    return Reveal(phase: 'hunt');
+  }
+
+  @override
+  Future<void> sendPosition(String code, double lat, double lng, double accuracy) async => sent++;
+}
+
+void main() {
+  setUp(() => HuntMap.neutralBackground = true);
+  tearDown(() => HuntMap.neutralBackground = false);
+
+  Future<void> show(WidgetTester tester, Widget home) async {
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> close(WidgetTester tester) => tester.pumpWidget(const SizedBox());
+
+  Game game(String status) => Game(code: 'DEMO', hostUid: 'me', fugitiveUid: 'alice', status: status);
+
+  testWidgets('le lancement attend que le GPS soit actif', (tester) async {
+    final service = _Service();
+    final location = _Location()..access = LocationAccess.serviceOff;
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: location));
+    service.games.add(game('lobby'));
+    await tester.pump();
+    await tester.pump();
+    FilledButton start() => tester.widget(find.widgetWithText(FilledButton, 'Lancer la partie'));
+    expect(start().onPressed, isNull);
+    expect(find.text('Activer la localisation'), findsOneWidget);
+    expect(find.textContaining('En attente du GPS de'), findsOneWidget);
+
+    location.access = LocationAccess.granted;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(start().onPressed, isNotNull);
+
+    location.access = LocationAccess.serviceOff; // coupé de nouveau avant le départ
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(start().onPressed, isNull);
+    await close(tester);
+  });
+
+  testWidgets("une erreur Firestore ne ferme pas la partie en cours", (tester) async {
+    final service = _Service();
+    final location = _Location();
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: location));
+    service.games.add(game('running'));
+    await tester.pump();
+    await tester.pump();
+    service.games.addError(StateError('réseau coupé'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(GameScreen), findsOneWidget);
+    expect(location.streams.length, 1);
+    expect(location.streams.single.hasListener, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('le suivi repart après une erreur du GPS', (tester) async {
+    final location = _Location();
+    await show(tester, GameScreen(service: _Service(), code: 'DEMO', isFugitive: true, location: location));
+    expect(location.streams.length, 1);
+    location.streams.first.addError(const LocationServiceDisabledException());
+    await tester.pump(const Duration(seconds: 5));
+    // L'annulation de l'ancien abonnement se termine hors de l'horloge simulée.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(location.streams.length, 2);
+    expect(location.streams.last.hasListener, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('GPS coupé : vieille position non renvoyée ; réseau coupé : interrogations maintenues', (tester) async {
+    final service = _Service()..offline = true;
+    final location = _Location();
+    await show(tester, GameScreen(service: service, code: 'DEMO', isFugitive: true, location: location));
+    location.access = LocationAccess.serviceOff;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('Activer la localisation'), findsOneWidget);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(service.sent, 0);
+    expect(service.polls, greaterThanOrEqualTo(3));
+
+    // Retour à l'écran : mise à jour immédiate.
+    final before = service.polls;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(service.polls, before + 1);
+    await close(tester);
+  });
+}
