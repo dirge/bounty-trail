@@ -23,7 +23,7 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
-  late final LocationService _location = widget.location ?? LocationService();
+  late final LocationService _location = widget.location ?? widget.service.locationOverride ?? LocationService();
   StreamSubscription<dynamic>? _gps;
   Timer? _poll;
   Timer? _tick;

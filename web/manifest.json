@@ -1,0 +1,10 @@
+{
+  "name": "Bounty Trail",
+  "short_name": "Bounty Trail",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FF5722",
+  "description": "Chasse à l'homme géolocalisée",
+  "orientation": "portrait-primary"
+}

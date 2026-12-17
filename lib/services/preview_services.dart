@@ -1,0 +1,127 @@
+import 'dart:async';
+
+import 'package:geolocator/geolocator.dart';
+
+import 'game_service.dart';
+import 'location_service.dart';
+
+/// Mode « aperçu de l'interface » (`--dart-define=UI_PREVIEW=true`) : aucun appel à Firebase
+/// ni au GPS, tout est factice. Sert à voir l'UI dans Chrome ; l'appli Android ne l'active jamais.
+const uiPreview = bool.fromEnvironment('UI_PREVIEW');
+
+const _myUid = 'me';
+const _center = (48.8566, 2.3522); // Paris
+
+class PreviewGameService extends GameService {
+  String _code = 'DEMO';
+  String _status = 'lobby';
+  String? _fugitive;
+  DateTime _startedAt = DateTime.now();
+  final _changes = StreamController<void>.broadcast();
+  final _players = <Player>[
+    Player(uid: _myUid, name: 'Toi'),
+    Player(uid: 'alice', name: 'Alice'),
+    Player(uid: 'bob', name: 'Bob'),
+  ];
+
+  @override
+  LocationService? get locationOverride => PreviewLocationService();
+
+  @override
+  String? get currentUid => _myUid;
+
+  @override
+  Future<String> ensureSignedIn() async => _myUid;
+
+  @override
+  Future<String> createGame(String name, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+    _players[0] = Player(uid: _myUid, name: name);
+    _status = 'lobby';
+    _fugitive = null;
+    return _code;
+  }
+
+  @override
+  Future<void> joinGame(String rawCode, String name) async {
+    _code = GameService.normalizeCode(rawCode);
+    _players[0] = Player(uid: _myUid, name: name);
+    _status = 'lobby';
+  }
+
+  Game _game() => Game(code: _code, hostUid: _myUid, fugitiveUid: _fugitive, status: _status);
+
+  Stream<T> _live<T>(T Function() read) async* {
+    yield read();
+    await for (final _ in _changes.stream) {
+      yield read();
+    }
+  }
+
+  @override
+  Stream<Game?> watchGame(String code) => _live<Game?>(_game);
+
+  @override
+  Stream<List<Player>> watchPlayers(String code) => _live(() => List.of(_players));
+
+  @override
+  Future<void> setFugitive(String code, String? uid) async {
+    _fugitive = uid;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> startGame(String code) async {
+    _status = 'running';
+    _startedAt = DateTime.now();
+    _changes.add(null);
+  }
+
+  /// Cycle de 60 s : 30 s d'attente, puis 30 s où le cercle est affiché.
+  @override
+  Future<Reveal> getReveal(String code) async {
+    final now = DateTime.now();
+    final t = now.difference(_startedAt).inSeconds % 60;
+    final cycleStart = now.subtract(Duration(seconds: t));
+    final showing = t >= 30;
+    return Reveal(
+      phase: 'hunt',
+      serverNow: now,
+      huntMin: defaultHuntMin,
+      revealEveryMin: defaultRevealEveryMin,
+      circle: showing ? Circle(lat: _center.$1 + 0.002, lng: _center.$2 + 0.003, radiusM: 300) : null,
+      nextRevealAt: showing ? null : cycleStart.add(const Duration(seconds: 30)),
+      revealEndsAt: showing ? cycleStart.add(const Duration(seconds: 60)) : null,
+    );
+  }
+
+  @override
+  Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {}
+
+  @override
+  Future<void> leave(String code) async {
+    _status = 'lobby';
+  }
+}
+
+class PreviewLocationService extends LocationService {
+  @override
+  Future<LocationAccess> ensureAccess() async => LocationAccess.granted;
+
+  @override
+  Future<BackgroundStatus> backgroundStatus() async =>
+      const BackgroundStatus(always: true, notifications: true, batteryUnrestricted: true);
+
+  @override
+  Stream<Position> positions({Duration every = const Duration(seconds: 10)}) => Stream.value(Position(
+        latitude: _center.$1,
+        longitude: _center.$2,
+        timestamp: DateTime.now(),
+        accuracy: 10,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      ));
+}
