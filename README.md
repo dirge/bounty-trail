@@ -9,6 +9,7 @@ flutter test
 flutter run
 ```
 Le CI (GitHub Actions) analyse, teste et construit un APK debug à chaque PR.
+Un second workflow (« Captures d'écran ») produit des PNG des écrans principaux : sur GitHub, onglet Actions, ouvrir l'exécution, artefact `captures-ecran`. En local : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin/dossier`.
 
 Ne jamais committer de clés de signature (`*.jks`, `key.properties`) ni de secrets Firebase privés.
 
