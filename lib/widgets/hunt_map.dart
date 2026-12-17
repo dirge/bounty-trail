@@ -8,6 +8,10 @@ import '../services/game_service.dart';
 /// Carte OpenStreetMap : ma propre position (point bleu) et, pendant une
 /// apparition, le cercle du fugitif. On n'affiche jamais d'autre joueur.
 class HuntMap extends StatefulWidget {
+  /// Remplace les tuiles OpenStreetMap par un fond neutre. Réservé aux tests de captures
+  /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
+  static bool neutralBackground = false;
+
   const HuntMap({super.key, this.me, this.circle});
 
   final LatLng? me;
@@ -63,10 +67,13 @@ class _HuntMapState extends State<HuntMap> {
         },
       ),
       children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'app.bountytrail.bounty_trail',
-        ),
+        if (HuntMap.neutralBackground)
+          const ColoredBox(color: Color(0xFFE8EEF2), child: SizedBox.expand())
+        else
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'app.bountytrail.bounty_trail',
+          ),
         if (c != null)
           CircleLayer(circles: [
             CircleMarker(

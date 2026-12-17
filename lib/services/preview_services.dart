@@ -69,6 +69,10 @@ class PreviewGameService extends GameService {
     _changes.add(null);
   }
 
+  /// Pour les captures d'écran : fait comme si la partie avait commencé il y a 31 s,
+  /// donc le cercle est visible à la prochaine interrogation.
+  void skipToCircle() => _startedAt = DateTime.now().subtract(const Duration(seconds: 31));
+
   @override
   Future<void> startGame(String code) async {
     _status = 'running';
