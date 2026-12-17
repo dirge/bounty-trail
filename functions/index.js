@@ -67,6 +67,7 @@ exports.getReveal = onCall(opts, async (request) => {
     phase: st.phase,
     now,
     nextRevealAt: st.nextRevealAt || null,
+    huntEndsAt: st.huntEndsAt,
     config: { huntMin: cfg.huntMs / 60000, revealEveryMin: cfg.revealEveryMs / 60000 },
   };
   const isFugitive = uid === game.fugitiveUid;

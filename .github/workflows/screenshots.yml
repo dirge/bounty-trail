@@ -46,7 +46,7 @@ jobs:
           URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           marker='<!-- captures-ecran -->'
-          body="$marker"$'\n'"📸 **Captures d'écran de cette PR** (données factices, fond de carte neutre) : [télécharger l'artefact]($URL) — un zip de 5 images PNG."
+          body="$marker"$'\n'"📸 **Captures d'écran de cette PR** (données factices, fond de carte neutre) : [télécharger l'artefact]($URL) — un zip de 8 images PNG."
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body"
