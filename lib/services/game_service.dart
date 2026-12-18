@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../profile.dart';
 import 'location_service.dart';
 import 'session_store.dart';
 
@@ -77,10 +78,12 @@ class Reveal {
 }
 
 class Player {
-  Player({required this.uid, required this.name, this.gpsReady = false});
+  Player({required this.uid, required this.name, this.color = 0, this.avatar = 0, this.gpsReady = false});
 
   final String uid;
   final String name;
+  final int color; // index dans profileColors
+  final int avatar; // index dans avatarIcons
   final bool gpsReady; // localisation active et autorisée sur son téléphone
 }
 
@@ -135,8 +138,25 @@ class GameService {
 
   DocumentReference<Map<String, dynamic>> _game(String code) => _db.collection('games').doc(code);
 
-  Future<String> createGame(String name, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+  DocumentReference<Map<String, dynamic>> _userDoc(String uid) => _db.collection('users').doc(uid);
+
+  /// Mon profil enregistré (`users/{uid}`), ou null si je n'en ai pas encore.
+  Future<PlayerProfile?> loadProfile() async {
     final uid = await ensureSignedIn();
+    final snap = await _userDoc(uid).get();
+    final d = snap.data();
+    return d == null ? null : PlayerProfile.fromMap(d);
+  }
+
+  /// Enregistre mon profil pour les prochaines parties.
+  Future<void> saveProfile(PlayerProfile profile) async {
+    final uid = await ensureSignedIn();
+    await _userDoc(uid).set(profile.toMap());
+  }
+
+  Future<String> createGame(PlayerProfile profile, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+    final uid = await ensureSignedIn();
+    await saveProfile(profile);
     for (var attempt = 0; attempt < 10; attempt++) {
       final code = _randomCode();
       final ref = _game(code);
@@ -152,7 +172,7 @@ class GameService {
             'createdAt': FieldValue.serverTimestamp(),
           });
           tx.set(ref.collection('players').doc(uid), {
-            'name': name,
+            ...profile.toMap(),
             'joinedAt': FieldValue.serverTimestamp(),
           });
         });
@@ -164,8 +184,9 @@ class GameService {
     throw GameException('Impossible de créer la partie, réessaie.');
   }
 
-  Future<void> joinGame(String rawCode, String name) async {
+  Future<void> joinGame(String rawCode, PlayerProfile profile) async {
     final uid = await ensureSignedIn();
+    await saveProfile(profile);
     final code = normalizeCode(rawCode);
     final ref = _game(code);
     final snap = await ref.get();
@@ -173,11 +194,11 @@ class GameService {
     final game = Game.fromDoc(snap);
     final mine = ref.collection('players').doc(uid);
     if ((await mine.get()).exists) {
-      await mine.update({'name': name});
+      await mine.update(profile.toMap());
       return;
     }
     if (game.status != 'lobby') throw GameException('Cette partie a déjà commencé.');
-    await mine.set({'name': name, 'joinedAt': FieldValue.serverTimestamp()});
+    await mine.set({...profile.toMap(), 'joinedAt': FieldValue.serverTimestamp()});
   }
 
   Stream<Game?> watchGame(String code) =>
@@ -187,11 +208,16 @@ class GameService {
       .collection('players')
       .orderBy('joinedAt')
       .snapshots()
-      .map((s) => s.docs.map((d) => Player(
-            uid: d.id,
-            name: d.data()['name'] as String,
-            gpsReady: d.data()['gpsReady'] == true,
-          )).toList());
+      .map((s) => s.docs.map((d) {
+            final p = PlayerProfile.fromMap(d.data());
+            return Player(
+              uid: d.id,
+              name: p.name,
+              color: p.color,
+              avatar: p.avatar,
+              gpsReady: d.data()['gpsReady'] == true,
+            );
+          }).toList());
 
   Future<void> setFugitive(String code, String? uid) => _game(code).update({'fugitiveUid': uid});
 

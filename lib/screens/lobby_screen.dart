@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../profile.dart';
 import '../services/device_service.dart';
 import '../services/game_service.dart';
 import '../services/location_service.dart';
@@ -177,9 +178,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
             for (final p in players)
               Card(
                 child: ListTile(
-                  leading: Icon(p.uid == game.fugitiveUid ? Icons.directions_run : Icons.search),
+                  leading: PlayerAvatar(color: p.color, avatar: p.avatar),
                   title: Text(p.name + (p.uid == myUid ? ' (toi)' : '')),
-                  subtitle: Text(p.uid == game.fugitiveUid ? 'Fugitif' : 'Chasseur'),
+                  subtitle: Text(
+                    p.uid == game.fugitiveUid ? 'Fugitif' : 'Chasseur',
+                    style: TextStyle(color: AppColors.role(isFugitive: p.uid == game.fugitiveUid)),
+                  ),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(p.gpsReady ? Icons.gps_fixed : Icons.gps_off,
                         size: 20, color: p.gpsReady ? AppColors.ink : AppColors.error),
