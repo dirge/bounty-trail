@@ -2,7 +2,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../profile.dart';
 import '../services/game_service.dart';
+import '../widgets/profile_editor.dart';
 import 'lobby_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -19,6 +21,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final _code = TextEditingController();
   final _huntMin = TextEditingController(text: '$defaultHuntMin');
   final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
+  int _color = 0;
+  int _avatar = 0;
   bool _busy = false;
   String? _error;
   String? _saved; // partie quittée sans la terminer (appli fermée, retour accidentel)
@@ -26,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _loadProfile();
     _resumeOnLaunch();
   }
 
@@ -46,6 +51,21 @@ class _HomeScreenState extends State<HomeScreen> {
         return _saved!;
       });
 
+  /// Pré-remplit le profil enregistré. Sans réseau ou sans profil, on garde les
+  /// valeurs par défaut : le joueur les saisit à la main.
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await widget.service.loadProfile();
+      if (!mounted || profile == null) return;
+      setState(() {
+        // Ne pas écraser ce que le joueur a déjà commencé à taper.
+        if (_name.text.isEmpty) _name.text = profile.name;
+        _color = profile.color;
+        _avatar = profile.avatar;
+      });
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -55,13 +75,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _run(Future<String> Function(String name) action) async {
+  Future<void> _run(Future<String> Function(PlayerProfile profile) action) async {
     final name = _name.text.trim();
     if (name.isEmpty) {
       setState(() => _error = 'Choisis un pseudo.');
       return;
     }
-    await _open(() => action(name));
+    final profile = PlayerProfile(name: name, color: _color, avatar: _avatar);
+    await _open(() => action(profile));
   }
 
   /// Obtient un code de partie, puis ouvre cette partie.
@@ -88,10 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<String> _create(String name) {
+  Future<String> _create(PlayerProfile profile) {
     final hunt = _parse(_huntMin.text, huntMinRange, 'La durée de la chasse');
     final every = _parse(_revealEveryMin.text, revealEveryMinRange, "L'intervalle entre apparitions");
-    return widget.service.createGame(name, huntMin: hunt, revealEveryMin: every);
+    return widget.service.createGame(profile, huntMin: hunt, revealEveryMin: every);
   }
 
   int _parse(String text, (int, int) range, String label) {
@@ -102,10 +123,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return v;
   }
 
-  Future<String> _join(String name) async {
+  Future<String> _join(PlayerProfile profile) async {
     final code = GameService.normalizeCode(_code.text);
     if (!GameService.isValidCode(code)) throw GameException('Le code a 4 lettres.');
-    await widget.service.joinGame(code, name);
+    await widget.service.joinGame(code, profile);
     return code;
   }
 
@@ -128,10 +149,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
             TextField(
               controller: _name,
-              maxLength: 20,
+              maxLength: PlayerProfile.maxNameLength,
               decoration: const InputDecoration(labelText: 'Ton pseudo', border: OutlineInputBorder()),
             ),
-            const SizedBox(height: 12),
+            ProfileEditor(
+              color: _color,
+              avatar: _avatar,
+              onColor: (i) => setState(() => _color = i),
+              onAvatar: (i) => setState(() => _avatar = i),
+            ),
+            const SizedBox(height: 24),
             TextField(
               controller: _huntMin,
               keyboardType: TextInputType.number,

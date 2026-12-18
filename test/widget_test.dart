@@ -1,9 +1,15 @@
 import 'package:bounty_trail/main.dart';
+import 'package:bounty_trail/profile.dart';
 import 'package:bounty_trail/services/game_service.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets("affiche l'écran d'accueil", (tester) async {
+    // Surface haute : la ListView ne construit pas les boutons hors écran.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(BountyTrailApp(service: GameService()));
     expect(find.text('Créer une partie'), findsOneWidget);
     expect(find.text('Rejoindre une partie'), findsOneWidget);
@@ -40,5 +46,28 @@ void main() {
     expect(r.reason, 'stale-position');
     // Ancien serveur : pas de config.
     expect(Reveal.fromMap({'phase': 'hunt'}).revealEveryMin, isNull);
+  });
+
+  test('profil : les compteurs suivent les listes (et firestore.rules)', () {
+    expect(profileColorCount, profileColors.length);
+    expect(avatarCount, avatarIcons.length);
+  });
+
+  test('profil : aller-retour Firestore et index invalides', () {
+    const p = PlayerProfile(name: 'Simon', color: 3, avatar: 5);
+    final back = PlayerProfile.fromMap(p.toMap());
+    expect((back.name, back.color, back.avatar), ('Simon', 3, 5));
+    // Ancienne fiche sans couleur ni avatar, ou valeurs hors bornes : retombe sur 0.
+    final old = PlayerProfile.fromMap({'name': 'Alice'});
+    expect((old.color, old.avatar), (0, 0));
+    final bad = PlayerProfile.fromMap({'name': 'Bob', 'color': 99, 'avatar': -1});
+    expect((bad.color, bad.avatar), (0, 0));
+  });
+
+  testWidgets("l'accueil propose couleurs et avatars", (tester) async {
+    await tester.pumpWidget(BountyTrailApp(service: GameService()));
+    expect(find.text('Ta couleur'), findsOneWidget);
+    expect(find.byKey(const ValueKey('color-${profileColorCount - 1}')), findsOneWidget);
+    expect(find.byKey(const ValueKey('avatar-${avatarCount - 1}')), findsOneWidget);
   });
 }

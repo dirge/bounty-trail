@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:geolocator/geolocator.dart';
 
+import '../profile.dart';
 import 'game_service.dart';
 import 'location_service.dart';
 import 'session_store.dart';
@@ -22,8 +23,8 @@ class PreviewGameService extends GameService {
   final _changes = StreamController<void>.broadcast();
   final _players = <Player>[
     Player(uid: _myUid, name: 'Toi'),
-    Player(uid: 'alice', name: 'Alice', gpsReady: true),
-    Player(uid: 'bob', name: 'Bob', gpsReady: true),
+    Player(uid: 'alice', name: 'Alice', color: 1, avatar: 2, gpsReady: true),
+    Player(uid: 'bob', name: 'Bob', color: 2, avatar: 4, gpsReady: true),
   ];
 
   @override
@@ -39,17 +40,25 @@ class PreviewGameService extends GameService {
   Future<String> ensureSignedIn() async => _myUid;
 
   @override
-  Future<String> createGame(String name, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
-    _players[0] = Player(uid: _myUid, name: name);
+  Future<PlayerProfile?> loadProfile() async => null;
+
+  @override
+  Future<void> saveProfile(PlayerProfile profile) async {}
+
+  Player _me(PlayerProfile p) => Player(uid: _myUid, name: p.name, color: p.color, avatar: p.avatar);
+
+  @override
+  Future<String> createGame(PlayerProfile profile, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+    _players[0] = _me(profile);
     _status = 'lobby';
     _fugitive = null;
     return _code;
   }
 
   @override
-  Future<void> joinGame(String rawCode, String name) async {
+  Future<void> joinGame(String rawCode, PlayerProfile profile) async {
     _code = GameService.normalizeCode(rawCode);
-    _players[0] = Player(uid: _myUid, name: name);
+    _players[0] = _me(profile);
     _status = 'lobby';
   }
 
