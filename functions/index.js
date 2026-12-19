@@ -5,6 +5,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const schedule = require('./schedule');
 const { notReady } = require('./players');
+const { outcomeFor } = require('./outcome');
 
 initializeApp();
 const db = getFirestore();
@@ -21,6 +22,30 @@ function gameRef(code) {
 function requireAuth(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
   return request.auth.uid;
+}
+
+// Termine la partie, une seule fois : la première cause enregistrée fait foi, même si
+// deux événements arrivent en même temps (ex. capture et temps écoulé). Renvoie l'issue.
+async function endGame(ref, cause, { capturerUid, endedAtMs } = {}) {
+  return db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (game.status === 'over') return game.result;
+    if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    const result = { ...outcomeFor(cause, { capturerUid }), endedAt: Timestamp.fromMillis(endedAtMs || Date.now()) };
+    tx.update(ref, { status: 'over', result });
+    return result;
+  });
+}
+
+// Issue telle que l'appli la reçoit (dates en ms).
+function publicResult(r) {
+  return {
+    cause: r.cause,
+    winner: r.winner,
+    prize: r.prize,
+    capturerUid: r.capturerUid || null,
+    endedAt: r.endedAt.toMillis(),
+  };
 }
 
 // L'organisateur lance la partie : le fugitif doit être choisi, 2 joueurs minimum,
@@ -63,7 +88,9 @@ exports.getReveal = onCall(opts, async (request) => {
   const [gameSnap, meSnap] = await Promise.all([ref.get(), ref.collection('players').doc(uid).get()]);
   if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
   const game = gameSnap.data();
-  if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+  if (game.status !== 'running' && game.status !== 'over') {
+    throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+  }
 
   const now = Date.now();
   const cfg = schedule.configOf(game);
@@ -76,6 +103,12 @@ exports.getReveal = onCall(opts, async (request) => {
     huntEndsAt: st.huntEndsAt,
     config: { huntMin: cfg.huntMs / 60000, revealEveryMin: cfg.revealEveryMs / 60000 },
   };
+  // Fin de partie : déjà enregistrée, ou le temps vient de s'écouler (le premier appel
+  // qui le constate l'enregistre). Plus aucun cercle n'est servi.
+  if (game.status === 'over' || st.phase === 'over') {
+    const result = game.status === 'over' ? game.result : await endGame(ref, 'time', { endedAtMs: st.huntEndsAt });
+    return { ...base, phase: 'over', nextRevealAt: null, circle: null, result: publicResult(result) };
+  }
   const isFugitive = uid === game.fugitiveUid;
   if (!st.current) return { ...base, circle: null };
   base.revealStartsAt = st.current.startsAt;
