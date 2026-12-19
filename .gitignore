@@ -38,3 +38,5 @@ firebase-debug.log*
 
 # Flutter DevTools
 devtools_options.yaml
+# Widget Preview related
+.widget_preview/
