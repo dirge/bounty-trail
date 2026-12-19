@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../game_result.dart';
 import '../theme.dart';
 
 /// Rôle du joueur, dans sa couleur.
@@ -178,9 +179,11 @@ class GameFooter extends StatelessWidget {
 /// Fin du temps imparti. La capture n'existe pas encore dans l'appli : on ne
 /// prétend donc pas savoir si le fugitif s'est échappé.
 class GameOverPanel extends StatelessWidget {
-  const GameOverPanel({super.key, required this.isFugitive, required this.onExit, this.huntMin});
+  const GameOverPanel({super.key, required this.isFugitive, required this.result, required this.onExit, this.myUid, this.huntMin});
 
   final bool isFugitive;
+  final GameResult result;
+  final String? myUid; // pour savoir si c'est moi qui ai capturé
   final int? huntMin;
   final VoidCallback onExit;
 
@@ -196,12 +199,23 @@ class GameOverPanel extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Align(alignment: Alignment.centerLeft, child: RoleLabel(isFugitive: isFugitive)),
               const Spacer(),
-              Text('Temps écoulé', style: displayStyle(92), textScaler: TextScaler.noScaling),
-              const SizedBox(height: 18),
               Text(
-                isFugitive ? "Si personne ne t'a capturé, tu as gagné." : "Sans capture, c'est le fugitif qui gagne.",
-                style: body,
+                result.verdict(isFugitive: isFugitive).toUpperCase(),
+                style: TextStyle(
+                  color: result.won(isFugitive: isFugitive) ? AppColors.role(isFugitive: isFugitive) : AppColors.muted,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
               ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(result.headline, style: displayStyle(92), textScaler: TextScaler.noScaling),
+              ),
+              const SizedBox(height: 18),
+              Text(result.message(isFugitive: isFugitive, myUid: myUid), style: body),
               const Spacer(),
               if (huntMin != null) ...[
                 const Divider(),

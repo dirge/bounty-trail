@@ -126,7 +126,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     return StreamBuilder<Game?>(
       stream: _games,
       builder: (context, gameSnap) {
-        if (gameSnap.data?.status == 'running') _running = gameSnap.data;
+        if (gameSnap.data?.status == 'running' || gameSnap.data?.status == 'over') _running = gameSnap.data;
         // Une fois la partie lancée, une erreur de connexion à Firestore ne doit pas
         // fermer l'écran de partie : cela arrêterait l'envoi de la position.
         final running = _running;

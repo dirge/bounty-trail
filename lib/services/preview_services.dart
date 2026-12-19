@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:geolocator/geolocator.dart';
 
+import '../game_result.dart';
 import '../profile.dart';
 import 'game_service.dart';
 import 'location_service.dart';
@@ -19,6 +20,7 @@ class PreviewGameService extends GameService {
   String _status = 'lobby';
   String? _fugitive;
   String _phase = 'hunt';
+  GameResult? _result;
   DateTime _startedAt = DateTime.now();
   final _changes = StreamController<void>.broadcast();
   final _players = <Player>[
@@ -91,15 +93,17 @@ class PreviewGameService extends GameService {
 
   /// Pour les captures d'écran et les tests : fait comme si la chasse avait commencé il y a
   /// [elapsed] (cercle visible à partir de 30 s), dans la phase [phase].
-  void jumpTo(Duration elapsed, {String phase = 'hunt'}) {
+  void jumpTo(Duration elapsed, {String phase = 'hunt', GameResult? result}) {
     _startedAt = DateTime.now().subtract(elapsed);
     _phase = phase;
+    _result = phase == 'over' ? result ?? GameResult.timeUp : null;
   }
 
   @override
   Future<void> startGame(String code) async {
     _status = 'running';
     _phase = 'hunt';
+    _result = null;
     _startedAt = DateTime.now();
     _changes.add(null);
   }
@@ -113,6 +117,7 @@ class PreviewGameService extends GameService {
     final showing = t >= 30;
     return Reveal(
       phase: _phase,
+      result: _result,
       serverNow: now,
       huntMin: defaultHuntMin,
       revealEveryMin: defaultRevealEveryMin,

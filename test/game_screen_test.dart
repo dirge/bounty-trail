@@ -1,3 +1,4 @@
+import 'package:bounty_trail/game_result.dart';
 import 'package:bounty_trail/screens/game_screen.dart';
 import 'package:bounty_trail/services/game_service.dart';
 import 'package:bounty_trail/services/preview_services.dart';
@@ -82,9 +83,29 @@ void main() {
   testWidgets('fin de partie, et écran en paysage sans débordement', (tester) async {
     await open(tester, Reveal(phase: 'over', huntMin: 90), fugitive: false);
     expect(find.text("Retour à l'accueil"), findsOneWidget);
+    // Serveur pas à jour : pas de résultat, on garde « temps écoulé ».
+    expect(find.text('Temps écoulé'), findsOneWidget);
+    expect(find.text('DÉFAITE'), findsOneWidget);
     await close(tester);
     await open(tester, Reveal(phase: 'hunt', nextRevealAt: after(9), huntEndsAt: after(3000)),
         fugitive: true, size: const Size(800, 360));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets("l'écran de fin dit qui gagne et où va la prime", (tester) async {
+    const capture = GameResult(cause: 'capture', winner: 'hunters', prize: 'capturer', capturerUid: 'me');
+    await open(tester, Reveal(phase: 'over', result: capture), fugitive: false);
+    expect(find.text('VICTOIRE'), findsOneWidget);
+    expect(find.text('Capturé'), findsOneWidget);
+    expect(find.text('Tu as capturé le fugitif : la prime est pour toi.'), findsOneWidget); // le faux service est « me »
+    await close(tester);
+    await open(tester, Reveal(phase: 'over', result: capture), fugitive: true);
+    expect(find.text('DÉFAITE'), findsOneWidget);
+    await close(tester);
+    const panne = GameResult(cause: 'signal-breakdown', winner: 'none', prize: 'none');
+    await open(tester, Reveal(phase: 'over', result: panne), fugitive: true, size: const Size(320, 480));
+    expect(find.text('PARTIE ANNULÉE'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

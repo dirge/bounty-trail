@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../game_result.dart';
 import '../profile.dart';
 import 'location_service.dart';
 import 'session_store.dart';
@@ -40,9 +41,10 @@ class Circle {
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result});
 
   final String phase; // hunt | over
+  final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
   final Circle? circle;
   final DateTime? nextRevealAt;
   final DateTime? revealEndsAt;
@@ -61,6 +63,7 @@ class Reveal {
       huntMin: (cfg?['huntMin'] as num?)?.toInt(),
       revealEveryMin: (cfg?['revealEveryMin'] as num?)?.toInt(),
       phase: m['phase'] as String,
+      result: m['result'] == null ? null : GameResult.fromMap(m['result'] as Map<Object?, Object?>),
       circle: c == null
           ? null
           : Circle(

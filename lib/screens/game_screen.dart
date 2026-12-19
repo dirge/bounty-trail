@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../game_result.dart';
 import '../services/game_service.dart';
 import '../services/location_service.dart';
 import '../services/preview_services.dart' show uiPreview;
@@ -215,7 +216,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         body: r?.phase == 'over'
             ? GameOverPanel(
                 isFugitive: widget.isFugitive,
-                huntMin: r!.huntMin,
+                result: r!.result ?? GameResult.timeUp,
+                myUid: widget.service.currentUid,
+                huntMin: r.huntMin,
                 onExit: () => Navigator.of(context).maybePop(),
               )
             : Column(children: [

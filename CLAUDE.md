@@ -9,7 +9,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## Pile et structure
 - `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `game_panels.dart`, `background_setup.dart`), `theme.dart` (couleurs, polices Barlow).
-- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame` et `getReveal` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
+- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame` et `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime) ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
 - `firestore.rules`, `firebase.json` : règles et config de déploiement.
 - Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
 - appId Android : `app.bountytrail.bounty_trail`.
