@@ -1,6 +1,6 @@
 'use strict';
 
-// Calendrier des apparitions du cercle (règles du jeu v0.3, section 5).
+// Calendrier des apparitions du cercle (règles du jeu v0.4, section 5).
 // Valeurs de départ, à ajuster après les premiers tests.
 // Durée de la chasse et intervalle entre apparitions : saisis à la création de la partie.
 const DEFAULTS = { huntMin: 90, revealEveryMin: 10 };
@@ -28,7 +28,6 @@ function configOf(game) {
 }
 
 const MIN = 60 * 1000;
-const HEAD_START_MS = 10 * MIN; // avance du fugitif
 const LAST_QUARTER_MS = 15 * MIN; // plafonné au tiers de la chasse si elle est courte
 const REVEAL_EVERY_LAST_MS = 5 * MIN;
 const REVEAL_WINDOW_MS = 30 * 1000; // durée d'affichage du cercle
@@ -40,7 +39,7 @@ function diameterAt(huntElapsedMs, cfg = configOf()) {
   return 300;
 }
 
-// Instants d'apparition, en ms depuis le début de la chasse (fin de l'avance).
+// Instants d'apparition, en ms depuis le lancement de la partie.
 function revealOffsets(cfg = configOf()) {
   const out = [];
   const lastQuarterStart = cfg.huntMs - cfg.lastQuarterMs;
@@ -51,13 +50,12 @@ function revealOffsets(cfg = configOf()) {
 }
 
 // État du calendrier à l'instant nowMs pour une partie lancée à startedAtMs.
-// -> { phase: 'headstart'|'hunt'|'over', current?: {index, startsAt, endsAt, diameterM}, nextRevealAt? }
+// -> { phase: 'hunt'|'over', current?: {index, startsAt, endsAt, diameterM}, nextRevealAt? }
 function state(startedAtMs, nowMs, cfg = configOf()) {
-  const huntStart = startedAtMs + HEAD_START_MS;
+  const huntStart = startedAtMs; // pas d'avance du fugitif : la chasse commence au lancement
   const huntEnd = huntStart + cfg.huntMs;
   if (nowMs >= huntEnd) return { phase: 'over', huntEndsAt: huntEnd };
   const offsets = revealOffsets(cfg);
-  const phase = nowMs < huntStart ? 'headstart' : 'hunt';
   let current = null;
   let nextRevealAt = null;
   offsets.forEach((off, index) => {
@@ -68,7 +66,7 @@ function state(startedAtMs, nowMs, cfg = configOf()) {
       nextRevealAt = startsAt;
     }
   });
-  return { phase, huntEndsAt: huntEnd, current, nextRevealAt };
+  return { phase: 'hunt', huntEndsAt: huntEnd, current, nextRevealAt };
 }
 
 // Cercle contenant la position du fugitif, sans qu'elle en soit le centre.
@@ -84,5 +82,5 @@ function makeCircle(lat, lng, diameterM, rand = Math.random) {
 
 module.exports = {
   state, makeCircle, diameterAt, revealOffsets, validateConfig, configOf,
-  DEFAULTS, BOUNDS, HEAD_START_MS, REVEAL_WINDOW_MS,
+  DEFAULTS, BOUNDS, REVEAL_WINDOW_MS,
 };

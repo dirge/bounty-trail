@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SessionStore {
   const SessionStore();
 
-  /// Au-delà, la partie est forcément finie (avance de 10 min + chasse de 4 h au plus).
+  /// Au-delà, la partie est forcément finie (chasse de 4 h au plus).
   static const maxAge = Duration(hours: 6);
 
   static const _code = 'game_code';

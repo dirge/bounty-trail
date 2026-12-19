@@ -30,7 +30,7 @@ void main() {
     });
     expect(r.circle!.radiusM, 150);
     expect(r.nextRevealAt, isNull);
-    expect(Reveal.fromMap({'phase': 'headstart', 'circle': null}).circle, isNull);
+    expect(Reveal.fromMap({'phase': 'hunt', 'circle': null}).circle, isNull);
     expect(Reveal.fromMap({'phase': 'hunt', 'now': 5000}).serverNow!.millisecondsSinceEpoch, 5000);
   });
 

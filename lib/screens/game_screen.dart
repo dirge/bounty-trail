@@ -14,7 +14,7 @@ import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
-/// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.3 §5).
+/// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.4 §5).
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key, required this.service, required this.code, required this.isFugitive, this.location, this.vibration = const VibrationService()});
 
@@ -184,7 +184,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Vrai pendant les 10 s qui précèdent une apparition (règles v0.3 §5).
+  /// Vrai pendant les 10 s qui précèdent une apparition (règles v0.4 §5).
   bool get _revealImminent {
     final next = _reveal?.nextRevealAt;
     if (next == null || _reveal!.phase == 'over') return false;
@@ -266,7 +266,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             detail: 'Les chasseurs verront une zone qui te contient, pas ta position exacte.',
             danger: true);
       }
-      if (r.phase == 'headstart') return header('La chasse commence dans', value: _countdown(next));
       return header(widget.isFugitive ? 'Ton prochain cercle dans' : 'Prochaine apparition dans', value: _countdown(next));
     }
     if (r.huntEndsAt != null) return header('Dernière ligne droite', value: _countdown(r.huntEndsAt!));
@@ -301,11 +300,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       return r.reason == 'stale-position'
           ? "Le fugitif n'a pas envoyé sa position depuis plus de 3 min (appli en arrière-plan, écran verrouillé ou GPS coupé ?)."
           : "Le fugitif n'a encore envoyé aucune position.";
-    }
-    if (r.phase == 'headstart') {
-      return widget.isFugitive
-          ? 'Éloigne-toi. Le premier cercle apparaîtra dès le début de la chasse.'
-          : "Le fugitif prend de l'avance. Reste au point de départ.";
     }
     if (r.nextRevealAt == null) return 'Le cercle ne réapparaîtra plus avant la fin.';
     return widget.isFugitive

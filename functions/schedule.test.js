@@ -6,16 +6,17 @@ const s = require('./schedule');
 const MIN = 60 * 1000;
 const T0 = 1_000_000_000_000;
 
-test('pas de cercle pendant l\'avance du fugitif, prochaine apparition à la fin', () => {
+test('pas d\'avance du fugitif : la chasse commence au lancement', () => {
   const st = s.state(T0, T0 + 5 * MIN);
-  assert.equal(st.phase, 'headstart');
+  assert.equal(st.phase, 'hunt');
   assert.equal(st.current, null);
   assert.equal(st.nextRevealAt, T0 + 10 * MIN);
+  assert.equal(s.state(T0, T0 + 10_000).current.index, 0);
 });
 
 test('apparition de 30 s puis disparition', () => {
   const during = s.state(T0, T0 + 10 * MIN + 10_000);
-  assert.equal(during.current.index, 0);
+  assert.equal(during.current.index, 1);
   assert.equal(during.current.diameterM, 300);
   const after = s.state(T0, T0 + 10 * MIN + 30_000);
   assert.equal(after.current, null);
@@ -30,8 +31,8 @@ test('cercle qui se resserre et cadence de 5 min au dernier quart d\'heure', () 
 });
 
 test('fin de partie', () => {
-  for (const min of [5, 50, 100]) assert.equal(s.state(T0, T0 + min * MIN).huntEndsAt, T0 + 100 * MIN);
-  assert.equal(s.state(T0, T0 + 100 * MIN).phase, 'over');
+  for (const min of [5, 50, 89]) assert.equal(s.state(T0, T0 + min * MIN).huntEndsAt, T0 + 90 * MIN);
+  assert.equal(s.state(T0, T0 + 90 * MIN).phase, 'over');
 });
 
 test('le cercle contient la position du fugitif', () => {
@@ -51,9 +52,9 @@ test('durée et intervalle paramétrables', () => {
   assert.equal(s.diameterAt(10 * MIN, cfg), 300);
   assert.equal(s.diameterAt(30 * MIN, cfg), 250);
   assert.equal(s.diameterAt(45 * MIN, cfg), 150);
-  assert.equal(s.state(T0, T0 + 70 * MIN - 1, cfg).phase, 'hunt');
-  assert.equal(s.state(T0, T0 + 70 * MIN, cfg).phase, 'over');
-  assert.equal(s.state(T0, T0 + 40 * MIN, cfg).nextRevealAt, T0 + 55 * MIN);
+  assert.equal(s.state(T0, T0 + 60 * MIN - 1, cfg).phase, 'hunt');
+  assert.equal(s.state(T0, T0 + 60 * MIN, cfg).phase, 'over');
+  assert.equal(s.state(T0, T0 + 40 * MIN, cfg).nextRevealAt, T0 + 45 * MIN);
 });
 
 test('chasse courte : le dernier quart d\'heure est plafonné au tiers de la durée', () => {
