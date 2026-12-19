@@ -35,3 +35,6 @@ firebase-debug.log*
 
 # OS
 .DS_Store
+
+# Flutter DevTools
+devtools_options.yaml
