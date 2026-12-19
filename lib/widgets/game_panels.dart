@@ -213,7 +213,7 @@ class GameOverPanel extends StatelessWidget {
                 const Divider(),
                 const SizedBox(height: 16),
               ],
-              const Text("Rejoins le point de rassemblement. Ta position n'est plus envoyée.",
+              const Text("La chasse est terminée. Ta position n'est plus envoyée.",
                   style: TextStyle(fontSize: 18, height: 1.4)),
               const SizedBox(height: 16),
               FilledButton(onPressed: onExit, child: const Text("Retour à l'accueil")),

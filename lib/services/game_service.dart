@@ -42,7 +42,7 @@ class Circle {
 class Reveal {
   Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin});
 
-  final String phase; // headstart | hunt | over
+  final String phase; // hunt | over
   final Circle? circle;
   final DateTime? nextRevealAt;
   final DateTime? revealEndsAt;

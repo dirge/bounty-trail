@@ -115,7 +115,6 @@ void main() {
 
     await game('5-partie-cercle-visible', const Duration(seconds: 42));
     await game('6-partie-terminee', const Duration(minutes: 90), phase: 'over');
-    await game('7-fugitif-avance', const Duration(seconds: 2), fugitive: true, phase: 'headstart');
     await game('8-fugitif-alerte', const Duration(seconds: 20), fugitive: true);
 
     // Démonter pour arrêter les timers.

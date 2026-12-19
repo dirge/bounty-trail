@@ -165,7 +165,6 @@ class _HomeScreenState extends State<HomeScreen> {
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(
                 labelText: 'Durée de la chasse (min)',
-                helperText: 'Après 10 min d\'avance du fugitif',
                 border: OutlineInputBorder(),
               ),
             ),
