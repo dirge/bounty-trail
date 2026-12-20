@@ -42,3 +42,5 @@ jobs:
         with:
           name: bounty-trail-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          # Un APK pèse ~100 Mo : sans durée, chacun reste 90 jours et le quota de stockage est vite atteint.
+          retention-days: 3

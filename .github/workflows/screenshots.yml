@@ -29,6 +29,7 @@ jobs:
           name: captures-ecran
           path: screenshots/*.png
           if-no-files-found: error
+          retention-days: 7
       - name: Résumé du job
         run: |
           {
