@@ -24,9 +24,12 @@ jobs:
       # Gradle télécharge le NDK (~600 Mo) via sdkmanager; le téléchargement
       # échoue parfois (zip tronqué). On réessaie en supprimant l'installation partielle.
       - name: Build debug APK (avec nouvelles tentatives)
+        # `shell: bash` active pipefail (par défaut GitHub lance `bash -e` seulement) : sans lui,
+        # le code de sortie de `flutter build | tee` est celui de tee et un build raté passe au vert.
+        shell: bash
         run: |
           for attempt in 1 2 3; do
-            # pipefail est actif : le code de sortie est celui de flutter, pas de tee.
+            # pipefail est actif (shell: bash ci-dessus) : le code de sortie est celui de flutter, pas de tee.
             if flutter build apk --debug 2>&1 | tee build.log; then exit 0; fi
             # On ne réessaie que pour un problème de téléchargement du NDK ; toute autre erreur est définitive.
             if ! grep -qiE "sdkmanager|ndk;|zip END header|unexpected end of|Premature end|Read timed out|Connection reset|Could not (GET|HEAD|download)" build.log; then
