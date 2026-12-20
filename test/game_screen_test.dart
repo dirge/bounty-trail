@@ -17,26 +17,41 @@ class _FakeVibration extends VibrationService {
   Future<void> reveal() async => reveals++;
 }
 
-/// Serveur factice qui renvoie toujours la même réponse.
+/// Serveur factice qui renvoie toujours la même réponse, avec une demande de capture éventuelle.
 class _FixedService extends PreviewGameService {
-  _FixedService(this.reveal);
+  _FixedService(this.reveal, {this.capture});
   final Reveal reveal;
+  final CaptureRequest? capture;
+  final requests = <String>[];
+  final answers = <bool>[];
+  String? refusal; // message d'un refus du serveur
+
   @override
   Future<Reveal> getReveal(String code) async => reveal;
+  @override
+  Stream<Game?> watchGame(String code) => Stream.value(Game(code: code, hostUid: 'me', status: 'running', capture: capture));
+  @override
+  Future<void> requestCapture(String code) async {
+    requests.add(code);
+    if (refusal != null) throw GameException(refusal!);
+  }
+
+  @override
+  Future<void> answerCapture(String code, {required bool accept}) async => answers.add(accept);
 }
 
 void main() {
   setUp(() => HuntMap.neutralBackground = true);
   tearDown(() => HuntMap.neutralBackground = false);
 
-  Future<_FakeVibration> open(WidgetTester tester, Reveal reveal, {required bool fugitive, Size? size}) async {
+  Future<_FakeVibration> open(WidgetTester tester, Reveal reveal, {required bool fugitive, Size? size, _FixedService? service}) async {
     tester.view.physicalSize = size ?? const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final vibration = _FakeVibration();
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(),
-      home: GameScreen(service: _FixedService(reveal), code: 'DEMO', isFugitive: fugitive, vibration: vibration),
+      home: GameScreen(service: service ?? _FixedService(reveal), code: 'DEMO', isFugitive: fugitive, vibration: vibration),
     ));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -107,6 +122,42 @@ void main() {
     await open(tester, Reveal(phase: 'over', result: panne), fugitive: true, size: const Size(320, 480));
     expect(find.text('PARTIE ANNULÉE'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('le chasseur demande la capture, le serveur peut la refuser', (tester) async {
+    final reveal = Reveal(phase: 'hunt', nextRevealAt: after(60), huntEndsAt: after(3000));
+    final service = _FixedService(reveal)..refusal = "Le fugitif n'est pas à portée (15 m).";
+    await open(tester, reveal, fugitive: false, service: service);
+    await tester.tap(find.text('Capturer le fugitif'));
+    await tester.pump();
+    expect(service.requests, ['DEMO']);
+    expect(find.text("Le fugitif n'est pas à portée (15 m)."), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('le fugitif voit la demande et peut confirmer ou contester', (tester) async {
+    final reveal = Reveal(phase: 'hunt', nextRevealAt: after(60), huntEndsAt: after(3000));
+    final capture = CaptureRequest(state: 'pending', hunterUid: 'alice', hunterName: 'Alice', expiresAt: after(8));
+    final service = _FixedService(reveal, capture: capture);
+    final v = await open(tester, reveal, fugitive: true, service: service);
+    expect(find.text('Alice est sur toi'), findsOneWidget);
+    expect(find.textContaining('Alice demande à te capturer'), findsOneWidget);
+    expect(find.text('Capturer le fugitif'), findsNothing); // pas de bouton de capture pour le fugitif
+    expect(v.warnings, 1);
+    await tester.tap(find.text('Contester'));
+    await tester.pump();
+    await tester.tap(find.text('Je suis capturé'));
+    await tester.pump();
+    expect(service.answers, [false, true]);
+    await close(tester);
+  });
+
+  testWidgets("une demande dont la fenêtre est écoulée n'affiche plus rien", (tester) async {
+    final reveal = Reveal(phase: 'hunt', nextRevealAt: after(60), huntEndsAt: after(3000));
+    final capture = CaptureRequest(state: 'pending', hunterUid: 'alice', hunterName: 'Alice', expiresAt: after(-2));
+    await open(tester, reveal, fugitive: true, service: _FixedService(reveal, capture: capture));
+    expect(find.textContaining('demande à te capturer'), findsNothing);
     await close(tester);
   });
 

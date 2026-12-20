@@ -6,6 +6,7 @@ const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const schedule = require('./schedule');
 const { notReady } = require('./players');
 const { outcomeFor } = require('./outcome');
+const capture = require('./capture');
 
 initializeApp();
 const db = getFirestore();
@@ -24,16 +25,33 @@ function requireAuth(request) {
   return request.auth.uid;
 }
 
+// Enregistre la fin de partie dans la transaction en cours. Renvoie l'issue.
+function finish(tx, ref, cause, { capturerUid, endedAtMs } = {}) {
+  const result = { ...outcomeFor(cause, { capturerUid }), endedAt: Timestamp.fromMillis(endedAtMs || Date.now()) };
+  tx.update(ref, { status: 'over', result });
+  return result;
+}
+
 // Termine la partie, une seule fois : la première cause enregistrée fait foi, même si
 // deux événements arrivent en même temps (ex. capture et temps écoulé). Renvoie l'issue.
-async function endGame(ref, cause, { capturerUid, endedAtMs } = {}) {
+async function endGame(ref, cause, opts) {
   return db.runTransaction(async (tx) => {
     const game = (await tx.get(ref)).data();
     if (game.status === 'over') return game.result;
     if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
-    const result = { ...outcomeFor(cause, { capturerUid }), endedAt: Timestamp.fromMillis(endedAtMs || Date.now()) };
-    tx.update(ref, { status: 'over', result });
-    return result;
+    return finish(tx, ref, cause, opts);
+  });
+}
+
+// Demande de capture restée sans réponse au bout de 10 s : le fugitif ne peut pas refuser
+// de se laisser capturer, la capture est validée (règles v0.6 §8). Renvoie l'issue si la
+// partie est (ou vient d'être) terminée par une capture, sinon null.
+async function settleExpiredCapture(ref, nowMs) {
+  return db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    const c = game.capture;
+    if (game.status !== 'running' || !c || c.state !== 'pending' || c.expiresAt.toMillis() > nowMs) return null;
+    return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: c.expiresAt.toMillis() });
   });
 }
 
@@ -87,12 +105,14 @@ exports.getReveal = onCall(opts, async (request) => {
   const ref = gameRef(request.data && request.data.code);
   const [gameSnap, meSnap] = await Promise.all([ref.get(), ref.collection('players').doc(uid).get()]);
   if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
-  const game = gameSnap.data();
+  let game = gameSnap.data();
   if (game.status !== 'running' && game.status !== 'over') {
     throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
   }
 
   const now = Date.now();
+  const captured = await settleExpiredCapture(ref, now);
+  if (captured) game = { ...game, status: 'over', result: captured };
   const cfg = schedule.configOf(game);
   const st = schedule.state(game.startedAt.toMillis(), now, cfg);
   // `config` : ce que le serveur applique réellement (affiché dans l'app pour diagnostiquer).
@@ -129,4 +149,84 @@ exports.getReveal = onCall(opts, async (request) => {
   });
   if (circle.reason) return { ...base, circle: null, reason: circle.reason };
   return { ...base, circle: { lat: circle.lat, lng: circle.lng, radiusM: circle.radiusM } };
+});
+
+function positionOf(snap) {
+  if (!snap.exists) return null;
+  const d = snap.data();
+  return { lat: d.lat, lng: d.lng, atMs: d.at.toMillis() };
+}
+
+// Un chasseur demande la capture. Le serveur vérifie la distance (15 m) d'après les deux
+// dernières positions, puis ouvre une fenêtre de 10 s pour que le fugitif réponde ; la
+// demande est écrite dans la partie (lisible par les joueurs, sans aucune position).
+exports.requestCapture = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const nowMs = Date.now();
+  await settleExpiredCapture(ref, nowMs); // une demande ancienne sans réponse est tranchée d'abord
+  const answer = await db.runTransaction(async (tx) => {
+    const [gameSnap, meSnap] = await Promise.all([tx.get(ref), tx.get(ref.collection('players').doc(uid))]);
+    if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
+    const game = gameSnap.data();
+    if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    if (uid === game.fugitiveUid) throw new HttpsError('permission-denied', 'Le fugitif ne peut pas se capturer.');
+    const st = schedule.state(game.startedAt.toMillis(), nowMs, schedule.configOf(game));
+    if (st.phase === 'over') throw new HttpsError('failed-precondition', 'La chasse est terminée.');
+
+    const [hunter, fugitive] = await Promise.all([
+      tx.get(ref.collection('positions').doc(uid)),
+      tx.get(ref.collection('positions').doc(game.fugitiveUid)),
+    ]);
+    const lockKey = `captureLock.${uid}`;
+    const check = capture.checkRequest({
+      hunterPos: positionOf(hunter),
+      fugitivePos: positionOf(fugitive),
+      nowMs,
+      pending: !!game.capture && game.capture.state === 'pending',
+      lockUntilMs: (game.captureLock && game.captureLock[uid]) || 0,
+    });
+    if (!check.ok) {
+      if (check.lock) tx.update(ref, { [lockKey]: nowMs + capture.RETRY_DELAY_MS });
+      return { ok: false, reason: check.reason, message: check.message };
+    }
+    const expiresAtMs = nowMs + capture.CONFIRM_WINDOW_MS;
+    tx.update(ref, {
+      capture: {
+        state: 'pending',
+        hunterUid: uid,
+        hunterName: meSnap.data().name || '?',
+        requestedAt: Timestamp.fromMillis(nowMs),
+        expiresAt: Timestamp.fromMillis(expiresAtMs),
+      },
+      [lockKey]: nowMs + capture.RETRY_DELAY_MS,
+    });
+    return { ok: true, expiresAt: expiresAtMs };
+  });
+  return answer;
+});
+
+// Le fugitif répond à une demande de capture : il la confirme, ou la conteste (GPS imprécis).
+// Contestée, la demande tombe et le chasseur patiente avant de retenter. Une demande
+// restée sans réponse plus de 10 s est validée d'office.
+exports.answerCapture = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const accept = request.data.accept === true;
+  const nowMs = Date.now();
+  const result = await db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (!game) throw new HttpsError('not-found', 'Partie introuvable.');
+    if (uid !== game.fugitiveUid) throw new HttpsError('permission-denied', 'Seul le fugitif répond à une capture.');
+    if (game.status === 'over') return game.result;
+    const c = game.capture;
+    if (game.status !== 'running' || !c || c.state !== 'pending') {
+      throw new HttpsError('failed-precondition', 'Aucune demande de capture en cours.');
+    }
+    const expired = c.expiresAt.toMillis() <= nowMs;
+    if (accept || expired) return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: accept ? nowMs : c.expiresAt.toMillis() });
+    tx.update(ref, { 'capture.state': 'declined' });
+    return null;
+  });
+  return result ? { result: publicResult(result) } : { declined: true };
 });

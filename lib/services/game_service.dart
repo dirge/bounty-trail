@@ -9,14 +9,37 @@ import '../profile.dart';
 import 'location_service.dart';
 import 'session_store.dart';
 
-/// Une partie en salle d'attente.
+/// Demande de capture d'un chasseur (règles v0.6 §8), écrite par le serveur dans la partie.
+class CaptureRequest {
+  const CaptureRequest({required this.state, required this.hunterUid, required this.hunterName, required this.expiresAt});
+
+  final String state; // pending | declined
+  final String hunterUid;
+  final String hunterName;
+  final DateTime expiresAt; // fin des 10 s laissées au fugitif pour répondre (horloge du serveur)
+
+  bool get pending => state == 'pending';
+
+  static CaptureRequest? fromMap(Map<String, dynamic>? m) {
+    if (m == null) return null;
+    return CaptureRequest(
+      state: m['state'] as String,
+      hunterUid: m['hunterUid'] as String,
+      hunterName: (m['hunterName'] as String?) ?? '?',
+      expiresAt: (m['expiresAt'] as Timestamp).toDate(),
+    );
+  }
+}
+
+/// Une partie (salle d'attente, puis en cours).
 class Game {
-  Game({required this.code, required this.hostUid, this.fugitiveUid, required this.status});
+  Game({required this.code, required this.hostUid, this.fugitiveUid, required this.status, this.capture});
 
   final String code;
   final String hostUid;
   final String? fugitiveUid;
   final String status;
+  final CaptureRequest? capture;
 
   factory Game.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data()!;
@@ -25,6 +48,7 @@ class Game {
       hostUid: d['hostUid'] as String,
       fugitiveUid: d['fugitiveUid'] as String?,
       status: d['status'] as String,
+      capture: CaptureRequest.fromMap(d['capture'] as Map<String, dynamic>?),
     );
   }
 }
@@ -255,6 +279,27 @@ class GameService {
       return Reveal.fromMap(res.data as Map<Object?, Object?>);
     } on FirebaseFunctionsException catch (e) {
       throw GameException(_functionError(e, 'Erreur de connexion.'));
+    }
+  }
+
+  /// Un chasseur demande la capture : le serveur vérifie la distance (15 m) et laisse 10 s
+  /// au fugitif pour répondre. Lève une [GameException] avec la raison du refus.
+  Future<void> requestCapture(String code) async {
+    try {
+      final res = await _functions.httpsCallable('requestCapture').call({'code': code});
+      final m = res.data as Map<Object?, Object?>;
+      if (m['ok'] != true) throw GameException((m['message'] as String?) ?? 'Capture impossible.');
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Capture impossible.'));
+    }
+  }
+
+  /// Le fugitif confirme (`accept`) ou conteste une demande de capture.
+  Future<void> answerCapture(String code, {required bool accept}) async {
+    try {
+      await _functions.httpsCallable('answerCapture').call({'code': code, 'accept': accept});
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Réponse impossible.'));
     }
   }
 

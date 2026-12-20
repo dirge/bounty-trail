@@ -21,6 +21,7 @@ class PreviewGameService extends GameService {
   String? _fugitive;
   String _phase = 'hunt';
   GameResult? _result;
+  CaptureRequest? _capture;
   DateTime _startedAt = DateTime.now();
   final _changes = StreamController<void>.broadcast();
   final _players = <Player>[
@@ -64,7 +65,7 @@ class PreviewGameService extends GameService {
     _status = 'lobby';
   }
 
-  Game _game() => Game(code: _code, hostUid: _myUid, fugitiveUid: _fugitive, status: _status);
+  Game _game() => Game(code: _code, hostUid: _myUid, fugitiveUid: _fugitive, status: _status, capture: _capture);
 
   Stream<T> _live<T>(T Function() read) async* {
     yield read();
@@ -126,6 +127,28 @@ class PreviewGameService extends GameService {
       nextRevealAt: showing ? null : cycleStart.add(const Duration(seconds: 30)),
       revealEndsAt: showing ? cycleStart.add(const Duration(seconds: 60)) : null,
     );
+  }
+
+  /// Aperçu : le fugitif factice ne répond pas, la capture est validée au bout de 10 s.
+  @override
+  Future<void> requestCapture(String code) async {
+    _capture = CaptureRequest(state: 'pending', hunterUid: _myUid, hunterName: 'Toi', expiresAt: DateTime.now().add(const Duration(seconds: 10)));
+    _changes.add(null);
+    Timer(const Duration(seconds: 10), () {
+      if (_capture?.pending != true) return;
+      _phase = 'over';
+      _result = const GameResult(cause: 'capture', winner: 'hunters', prize: 'capturer', capturerUid: _myUid);
+    });
+  }
+
+  @override
+  Future<void> answerCapture(String code, {required bool accept}) async {
+    _capture = accept ? null : CaptureRequest(state: 'declined', hunterUid: 'alice', hunterName: 'Alice', expiresAt: DateTime.now());
+    if (accept) {
+      _phase = 'over';
+      _result = const GameResult(cause: 'capture', winner: 'hunters', prize: 'capturer', capturerUid: 'alice');
+    }
+    _changes.add(null);
   }
 
   @override
