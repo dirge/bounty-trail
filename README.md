@@ -70,7 +70,4 @@ firebase deploy --only functions,firestore:rules --project bounty-trail
 
 ## CI (GitHub Actions)
 
-Les deux workflows tournent à chaque PR et à chaque push sur `main`. Leurs artefacts se téléchargent depuis l'onglet Actions, en ouvrant l'exécution.
-
-- **Build APK** : analyse, teste et construit un APK debug (artefact `bounty-trail-debug-apk`).
-- **Captures d'écran** : produit des PNG des écrans principaux (artefact `captures-ecran`) et ajoute le lien en commentaire de la PR.
+Le workflow **Build APK** tourne à chaque PR et à chaque push sur `main` : il analyse, teste et construit un APK debug. Son artefact `bounty-trail-debug-apk` se télécharge depuis l'onglet Actions, en ouvrant l'exécution.

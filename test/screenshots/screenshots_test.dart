@@ -1,5 +1,5 @@
 // Génère des captures d'écran PNG des écrans principaux avec les données factices
-// du mode aperçu. Lancé seulement avec `--dart-define=SCREENSHOTS_DIR=<dossier>` (CI) ;
+// du mode aperçu. Lancé seulement avec `--dart-define=SCREENSHOTS_DIR=<dossier>` ;
 // sans cela les tests sont ignorés.
 import 'dart:io';
 import 'dart:ui' as ui;
