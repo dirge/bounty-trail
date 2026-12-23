@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { distanceM, checkRequest, CAPTURE_RADIUS_M } = require('./capture');
+const { distanceM, checkRequest, atTimeUp, CAPTURE_RADIUS_M } = require('./capture');
 
 const NOW = 1_000_000;
 const here = { lat: 48.8566, lng: 2.3522, atMs: NOW - 5000 };
@@ -43,4 +43,12 @@ test('demande déjà en cours, ou chasseur en attente', () => {
   assert.equal(r.reason, 'wait');
   assert.match(r.message, /13 s/);
   assert.equal(checkRequest({ ...base, lockUntilMs: NOW }).ok, true); // délai écoulé
+});
+
+test('temps écoulé : une capture demandée à temps garde son délai de réponse', () => {
+  const pending = { state: 'pending', expiresAtMs: NOW + 4000 };
+  assert.equal(atTimeUp(pending, NOW), 'wait');
+  assert.equal(atTimeUp(pending, NOW + 4000), 'capture'); // restée sans réponse
+  assert.equal(atTimeUp({ ...pending, state: 'declined' }, NOW), 'time');
+  assert.equal(atTimeUp(null, NOW), 'time');
 });

@@ -45,4 +45,12 @@ function checkRequest({ hunterPos, fugitivePos, nowMs, pending, lockUntilMs }) {
   return { ok: true };
 }
 
-module.exports = { CAPTURE_RADIUS_M, CONFIRM_WINDOW_MS, RETRY_DELAY_MS, POSITION_MAX_AGE_MS, distanceM, checkRequest };
+// Temps de chasse écoulé : que devient la partie ? `capture` : la demande enregistrée,
+// { state, expiresAtMs }, ou null. Une demande faite à temps garde ses 10 s de réponse.
+// -> 'wait' (réponse encore attendue) | 'capture' (restée sans réponse) | 'time'.
+function atTimeUp(capture, nowMs) {
+  if (!capture || capture.state !== 'pending') return 'time';
+  return capture.expiresAtMs > nowMs ? 'wait' : 'capture';
+}
+
+module.exports = { CAPTURE_RADIUS_M, CONFIRM_WINDOW_MS, RETRY_DELAY_MS, POSITION_MAX_AGE_MS, distanceM, checkRequest, atTimeUp };

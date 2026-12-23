@@ -25,22 +25,12 @@ function requireAuth(request) {
   return request.auth.uid;
 }
 
-// Enregistre la fin de partie dans la transaction en cours. Renvoie l'issue.
+// Enregistre la fin de partie dans la transaction en cours. Renvoie l'issue. L'appelant a
+// vérifié dans la même transaction que la partie est en cours : la première cause fait foi.
 function finish(tx, ref, cause, { capturerUid, endedAtMs } = {}) {
   const result = { ...outcomeFor(cause, { capturerUid }), endedAt: Timestamp.fromMillis(endedAtMs || Date.now()) };
   tx.update(ref, { status: 'over', result });
   return result;
-}
-
-// Termine la partie, une seule fois : la première cause enregistrée fait foi, même si
-// deux événements arrivent en même temps (ex. capture et temps écoulé). Renvoie l'issue.
-async function endGame(ref, cause, opts) {
-  return db.runTransaction(async (tx) => {
-    const game = (await tx.get(ref)).data();
-    if (game.status === 'over') return game.result;
-    if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
-    return finish(tx, ref, cause, opts);
-  });
 }
 
 // Demande de capture restée sans réponse au bout de 10 s : le fugitif ne peut pas refuser
@@ -52,6 +42,20 @@ async function settleExpiredCapture(ref, nowMs) {
     const c = game.capture;
     if (game.status !== 'running' || !c || c.state !== 'pending' || c.expiresAt.toMillis() > nowMs) return null;
     return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: c.expiresAt.toMillis() });
+  });
+}
+
+// Temps écoulé : enregistre la fin de partie, sauf si une demande de capture attend encore
+// sa réponse (renvoie alors null). La décision se prend sur la partie relue dans la transaction.
+async function settleTimeUp(ref, nowMs, huntEndsAtMs) {
+  return db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (game.status === 'over') return game.result;
+    const c = game.capture;
+    const next = capture.atTimeUp(c && { state: c.state, expiresAtMs: c.expiresAt.toMillis() }, nowMs);
+    if (next === 'wait') return null;
+    if (next === 'capture') return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: c.expiresAt.toMillis() });
+    return finish(tx, ref, 'time', { endedAtMs: huntEndsAtMs });
   });
 }
 
@@ -126,7 +130,9 @@ exports.getReveal = onCall(opts, async (request) => {
   // Fin de partie : déjà enregistrée, ou le temps vient de s'écouler (le premier appel
   // qui le constate l'enregistre). Plus aucun cercle n'est servi.
   if (game.status === 'over' || st.phase === 'over') {
-    const result = game.status === 'over' ? game.result : await endGame(ref, 'time', { endedAtMs: st.huntEndsAt });
+    const result = game.status === 'over' ? game.result : await settleTimeUp(ref, now, st.huntEndsAt);
+    // Capture demandée juste avant la fin : la partie reste ouverte le temps de la réponse.
+    if (!result) return { ...base, phase: 'hunt', circle: null };
     return { ...base, phase: 'over', nextRevealAt: null, circle: null, result: publicResult(result) };
   }
   const isFugitive = uid === game.fugitiveUid;
