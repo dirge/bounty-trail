@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../game_result.dart';
+import '../services/game_service.dart' show CaptureRequest;
 import '../theme.dart';
 
 /// Rôle du joueur, dans sa couleur.
@@ -31,6 +32,7 @@ class GameHeader extends StatelessWidget {
     required this.title,
     this.value,
     this.ringSeconds,
+    this.ringTotal = 30,
     this.detail,
     this.trailing,
     this.danger = false,
@@ -40,6 +42,7 @@ class GameHeader extends StatelessWidget {
   final String title;
   final String? value;
   final int? ringSeconds;
+  final int ringTotal; // durée complète de l'anneau, en secondes (30 pour une apparition)
   final String? detail;
   final String? trailing;
   final bool danger;
@@ -85,7 +88,7 @@ class GameHeader extends StatelessWidget {
                     ]),
                   ),
                   const SizedBox(width: 16),
-                  _Ring(seconds: ring, size: short ? 84 : 124, danger: danger),
+                  _Ring(seconds: ring, total: ringTotal, size: short ? 84 : 124, danger: danger),
                 ])
               else ...[
                 Text(title, style: const TextStyle(fontSize: 20)),
@@ -105,13 +108,13 @@ class GameHeader extends StatelessWidget {
   }
 }
 
-/// Anneau qui se vide pendant les 30 s d'une apparition.
+/// Anneau qui se vide pendant une apparition (30 s, REVEAL_WINDOW_MS dans functions/schedule.js)
+/// ou pendant les 10 s laissées au fugitif pour répondre à une capture.
 class _Ring extends StatelessWidget {
-  const _Ring({required this.seconds, required this.size, required this.danger});
-
-  static const _windowSeconds = 30; // REVEAL_WINDOW_MS dans functions/schedule.js
+  const _Ring({required this.seconds, required this.total, required this.size, required this.danger});
 
   final int seconds;
+  final int total;
   final double size;
   final bool danger;
 
@@ -123,7 +126,7 @@ class _Ring extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.all(5),
           child: CircularProgressIndicator(
-            value: (seconds / _windowSeconds).clamp(0, 1).toDouble(),
+            value: (seconds / total).clamp(0, 1).toDouble(),
             strokeWidth: 10,
             color: danger ? Colors.white : AppColors.hunter,
             backgroundColor: danger ? AppColors.dangerDark : AppColors.surface,
@@ -176,8 +179,86 @@ class GameFooter extends StatelessWidget {
   }
 }
 
-/// Fin du temps imparti. La capture n'existe pas encore dans l'appli : on ne
-/// prétend donc pas savoir si le fugitif s'est échappé.
+/// Capture (règles v0.6 §8), entre la carte et le bandeau du bas. Le chasseur demande la
+/// capture quand il est à moins de 15 m ; le fugitif confirme ou conteste pendant 10 s.
+/// Sans réponse, le serveur valide la capture.
+class CaptureBar extends StatelessWidget {
+  const CaptureBar({
+    super.key,
+    required this.isFugitive,
+    this.pending,
+    this.secondsLeft = 0,
+    this.declined = false,
+    this.busy = false,
+    this.error,
+    this.mine = false,
+    this.safeBottom = false,
+    this.onRequest,
+    this.onAnswer,
+  });
+
+  final bool isFugitive;
+  final CaptureRequest? pending; // demande en cours, s'il y en a une
+  final int secondsLeft;
+  final bool declined; // ma dernière demande a été contestée
+  final bool busy;
+  final String? error;
+  final bool mine; // la demande en cours est la mienne (chasseur)
+  final bool safeBottom; // dernier élément de l'écran : respecte la barre de gestes
+  final VoidCallback? onRequest;
+  final void Function(bool accept)? onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pending;
+    final List<Widget> children;
+    if (isFugitive) {
+      if (p == null) return const SizedBox.shrink();
+      children = [
+        Text('${p.hunterName} demande à te capturer. Sans réponse, la capture est validée.',
+            style: const TextStyle(fontSize: 18, height: 1.35)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: FilledButton(onPressed: busy ? null : () => onAnswer?.call(true), child: const Text('Je suis capturé'))),
+          const SizedBox(width: 12),
+          Expanded(child: OutlinedButton(onPressed: busy ? null : () => onAnswer?.call(false), child: const Text('Contester'))),
+        ]),
+      ];
+    } else if (p != null) {
+      children = [
+        Text(mine ? 'Demande envoyée : le fugitif a $secondsLeft s pour répondre.' : '${p.hunterName} tente de capturer le fugitif.',
+            style: const TextStyle(fontSize: 18, height: 1.35)),
+      ];
+    } else {
+      children = [
+        if (declined)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Le fugitif a contesté la capture.', style: TextStyle(fontSize: 16, color: AppColors.error)),
+          ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(error!, style: const TextStyle(fontSize: 16, color: AppColors.error)),
+          ),
+        FilledButton(onPressed: busy ? null : onRequest, child: const Text('Capturer le fugitif')),
+      ];
+    }
+    return Material(
+      color: AppColors.surface,
+      child: SafeArea(
+        top: false,
+        bottom: safeBottom,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fin de partie : verdict, cause et sort de la prime.
 class GameOverPanel extends StatelessWidget {
   const GameOverPanel({super.key, required this.isFugitive, required this.result, required this.onExit, this.myUid, this.huntMin});
 

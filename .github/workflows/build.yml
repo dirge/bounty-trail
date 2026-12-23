@@ -17,7 +17,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          # Sans cache : le sauvegarder remplissait le disque du runner et faisait échouer le job.
+          cache: false
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

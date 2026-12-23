@@ -48,12 +48,24 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Duration _skew = Duration.zero;
   String? _error;
   DateTime? _warnedFor; // apparition pour laquelle le fugitif a déjà été prévenu
+  StreamSubscription<Game?>? _gameSub;
+  CaptureRequest? _capture; // dernière demande de capture écrite par le serveur
+  DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
+  bool _captureBusy = false;
+  String? _captureError;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkTracking();
+    // La partie porte la demande de capture : le fugitif a 10 s pour y répondre, on n'attend pas le sondage.
+    _gameSub = widget.service.watchGame(widget.code).listen((g) {
+      if (!mounted) return;
+      final c = g?.capture;
+      if (c != null && c.pending && widget.isFugitive && _capture?.expiresAt != c.expiresAt) widget.vibration.warning();
+      setState(() => _capture = c);
+    }, onError: (Object _) {});
     _watchdog = Timer.periodic(const Duration(seconds: 5), (_) => _checkTracking());
     _refresh();
     // Le GPS ne signale pas un joueur immobile : on renvoie sa position toutes les 30 s,
@@ -70,8 +82,54 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       _warnFugitive();
+      _settleCapture();
       setState(() {});
     });
+  }
+
+  /// Demande en cours, tant que la fenêtre de réponse (horloge du serveur) n'est pas écoulée.
+  CaptureRequest? get _pendingCapture {
+    final c = _capture;
+    return c != null && c.pending && _now.isBefore(c.expiresAt) && _reveal?.phase != 'over' ? c : null;
+  }
+
+  /// Fenêtre écoulée sans réponse : le serveur valide la capture quand on l'interroge.
+  void _settleCapture() {
+    final c = _capture;
+    if (c == null || !c.pending || _captureSettled == c.expiresAt) return;
+    if (_now.isBefore(c.expiresAt.add(const Duration(milliseconds: 500)))) return;
+    _captureSettled = c.expiresAt;
+    _refresh();
+  }
+
+  Future<void> _requestCapture() async {
+    setState(() {
+      _captureBusy = true;
+      _captureError = null;
+    });
+    try {
+      await widget.service.requestCapture(widget.code);
+    } on GameException catch (e) {
+      if (mounted) setState(() => _captureError = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _captureError = 'Connexion perdue, réessaie.');
+    } finally {
+      if (mounted) setState(() => _captureBusy = false);
+    }
+  }
+
+  Future<void> _answerCapture(bool accept) async {
+    setState(() => _captureBusy = true);
+    try {
+      await widget.service.answerCapture(widget.code, accept: accept);
+      if (accept) _refresh(); // la partie est terminée : on le constate tout de suite
+    } on GameException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Connexion perdue, réessaie.');
+    } finally {
+      if (mounted) setState(() => _captureBusy = false);
+    }
   }
 
   /// Contrôle régulier du suivi : le relance s'il s'est arrêté et signale un GPS coupé.
@@ -182,6 +240,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _poll?.cancel();
     _tick?.cancel();
     _heartbeat?.cancel();
+    _gameSub?.cancel();
     super.dispose();
   }
 
@@ -230,9 +289,29 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     meColor: AppColors.role(isFugitive: widget.isFugitive),
                   ),
                 ),
-                _footer(r),
+                if (r != null) _captureBar(),
+                // Le fugitif qui doit répondre n'a de place que pour la demande.
+                if (!(widget.isFugitive && _pendingCapture != null)) _footer(r),
               ]),
       ),
+    );
+  }
+
+  Widget _captureBar() {
+    final pending = _pendingCapture;
+    final c = _capture;
+    final myUid = widget.service.currentUid;
+    return CaptureBar(
+      isFugitive: widget.isFugitive,
+      pending: pending,
+      secondsLeft: pending == null ? 0 : _secondsTo(pending.expiresAt),
+      mine: pending != null && pending.hunterUid == myUid,
+      declined: c != null && c.state == 'declined' && c.hunterUid == myUid,
+      busy: _captureBusy,
+      safeBottom: widget.isFugitive && pending != null, // le bandeau du bas est alors masqué
+      error: _captureError,
+      onRequest: _requestCapture,
+      onAnswer: _answerCapture,
     );
   }
 
@@ -243,17 +322,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   Widget _header(Reveal? r) {
-    GameHeader header(String title, {String? value, int? ring, String? detail, bool danger = false}) => GameHeader(
+    GameHeader header(String title, {String? value, int? ring, int ringTotal = 30, String? detail, bool danger = false}) => GameHeader(
           isFugitive: widget.isFugitive,
           title: title,
           value: value,
           ringSeconds: ring,
+          ringTotal: ringTotal,
           detail: detail,
           danger: danger,
           trailing: r?.phase == 'hunt' && r?.huntEndsAt != null ? 'Fin dans ${_countdown(r!.huntEndsAt!)}' : null,
         );
 
     if (r == null) return header('Connexion au serveur du jeu…');
+    final capture = _pendingCapture;
+    if (widget.isFugitive && capture != null) {
+      return header('${capture.hunterName} est sur toi', ring: _secondsTo(capture.expiresAt), ringTotal: 10, danger: true);
+    }
     if (_revealing) {
       final left = _secondsTo(r.revealEndsAt!);
       if (widget.isFugitive) return header('Ton cercle est visible', ring: left, danger: true);

@@ -2,14 +2,14 @@
 
 Chasse à l'homme réelle géolocalisée : 1 fugitif, 2-3 chasseurs. MVP Android (Flutter + Firebase), cartes OpenStreetMap (`flutter_map`). Objectif : test interne/fermé Google Play pour un petit groupe d'amis. Répondre en français.
 
-Les règles du jeu (version courante : v0.5) sont dans `docs/regles-du-jeu.docx` (fichier Word). Quand une nouvelle version sort, remplacer ce fichier et mettre à jour le numéro de version ici. Les commentaires du code y renvoient (ex. « règles v0.5 §5 »). En cas de doute sur une règle, demander à Simon.
+Les règles du jeu (version courante : v0.6) sont dans `docs/regles-du-jeu.docx` (fichier Word). Quand une nouvelle version sort, remplacer ce fichier et mettre à jour le numéro de version ici. Les commentaires du code y renvoient (ex. « règles v0.6 §5 »). En cas de doute sur une règle, demander à Simon.
 
 ## Principe de sécurité central
 La logique du cercle et des indices tourne **côté serveur** (Cloud Functions). La position exacte du fugitif n'est jamais envoyée aux chasseurs : les positions ne sont pas lisibles côté client (`firestore.rules`), et `getReveal` ne sert le cercle aux chasseurs que pendant les apparitions. Ne jamais contourner ça côté Flutter.
 
 ## Pile et structure
 - `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `game_panels.dart`, `background_setup.dart`), `theme.dart` (couleurs, polices Barlow).
-- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame` et `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime) ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
+- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame`, `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime), `requestCapture` et `answerCapture` (règles `capture.js` : distance de 15 m vérifiée par le serveur, fenêtre de 10 s ; sans réponse du fugitif la capture est validée, il peut la contester et le chasseur patiente alors 30 s ; une demande restée sans réponse est tranchée au prochain `getReveal`) ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
 - `firestore.rules`, `firebase.json` : règles et config de déploiement.
 - Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
 - appId Android : `app.bountytrail.bounty_trail`.
@@ -34,7 +34,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
 
 ## Reste à faire
-Détresse, sortie de zone, capture, indices, leurres ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+Détresse, sortie de zone, indices, leurres, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
 
 ## Interface
 - Maquette de l'écran de partie (Claude Design, privée, compte de Simon) : https://claude.ai/artifact/MdXLXCyTmo9KkpdDrBgCFr. Le code fait foi pour ce qui est déjà implémenté.
