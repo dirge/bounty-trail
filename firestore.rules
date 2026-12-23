@@ -73,7 +73,11 @@ service cloud.firestore {
         allow create, update: if signedIn() && uid == request.auth.uid
           && isMember(code)
           && get(/databases/$(database)/documents/games/$(code)).data.status == 'running'
-          && request.resource.data.keys().hasOnly(['lat', 'lng', 'accuracy', 'at'])
+          && request.resource.data.keys().hasOnly(['lat', 'lng', 'accuracy', 'at', 'battery'])
+          // battery (%) : distingue panne et faute si le signal est perdu. Facultatif.
+          && (!('battery' in request.resource.data)
+              || (request.resource.data.battery is int
+                  && request.resource.data.battery >= 0 && request.resource.data.battery <= 100))
           && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
           && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
           && request.resource.data.accuracy is number

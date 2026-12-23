@@ -1,6 +1,7 @@
 'use strict';
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const schedule = require('./schedule');
@@ -8,6 +9,7 @@ const { notReady } = require('./players');
 const { outcomeFor } = require('./outcome');
 const capture = require('./capture');
 const { atAbandon } = require('./abandon');
+const signal = require('./signal');
 
 initializeApp();
 const db = getFirestore();
@@ -28,21 +30,49 @@ function requireAuth(request) {
 
 // Enregistre la fin de partie dans la transaction en cours. Renvoie l'issue. L'appelant a
 // vérifié dans la même transaction que la partie est en cours : la première cause fait foi.
-function finish(tx, ref, cause, { capturerUid, endedAtMs } = {}) {
-  const result = { ...outcomeFor(cause, { capturerUid }), endedAt: Timestamp.fromMillis(endedAtMs || Date.now()) };
+// `prizePct` : ce qui reste de la prime après les pénalités.
+function finish(tx, ref, cause, { capturerUid, endedAtMs, prizePct }) {
+  const result = { ...outcomeFor(cause, { capturerUid }), prizePct, endedAt: Timestamp.fromMillis(endedAtMs) };
   tx.update(ref, { status: 'over', result });
   return result;
 }
 
-// Demande de capture restée sans réponse au bout de 10 s : le fugitif ne peut pas refuser
-// de se laisser capturer, la capture est validée (règles v0.6 §8). Renvoie l'issue si la
-// partie est (ou vient d'être) terminée par une capture, sinon null.
-async function settleExpiredCapture(ref, nowMs) {
+function huntEndsAtOf(game) {
+  return game.startedAt.toMillis() + schedule.configOf(game).huntMs;
+}
+
+// Dernière position du fugitif (null s'il n'en a envoyé aucune) et état de son signal à nowMs.
+// `get` : lecture directe, ou celle d'une transaction (à faire avant toute écriture).
+async function readSignal(get, ref, game, nowMs) {
+  const snap = await get(ref.collection('positions').doc(game.fugitiveUid));
+  const pos = snap.exists ? snap.data() : null;
+  const lastAtMs = pos ? pos.at.toMillis() : game.startedAt.toMillis();
+  const st = signal.status({ gaps: game.signal && game.signal.gaps, lastAtMs, nowMs, huntEndsAtMs: huntEndsAtOf(game) });
+  return { ...st, pos, lastAtMs };
+}
+
+// Capture validée à l'instant endedAtMs : la prime tient compte des coupures jusque-là.
+async function finishCapture(tx, ref, game, endedAtMs) {
+  const sig = await readSignal((r) => tx.get(r), ref, game, endedAtMs);
+  return finish(tx, ref, 'capture', { capturerUid: game.capture.hunterUid, endedAtMs, prizePct: sig.prizePct });
+}
+
+// Ce qui est échu avant l'appel en cours, et que personne n'a encore constaté :
+// - demande de capture restée sans réponse au bout de 10 s : le fugitif ne peut pas refuser
+//   de se laisser capturer, la capture est validée (règles v0.6 §8) ;
+// - signal perdu 5 minutes cumulées : le fugitif est disqualifié (§9).
+// Renvoie l'issue si la partie est (ou vient d'être) terminée ainsi, sinon null.
+async function settleDue(ref, nowMs) {
   return db.runTransaction(async (tx) => {
     const game = (await tx.get(ref)).data();
+    if (!game || game.status !== 'running') return null;
     const c = game.capture;
-    if (game.status !== 'running' || !c || c.state !== 'pending' || c.expiresAt.toMillis() > nowMs) return null;
-    return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: c.expiresAt.toMillis() });
+    if (c && c.state === 'pending' && c.expiresAt.toMillis() <= nowMs) {
+      return finishCapture(tx, ref, game, c.expiresAt.toMillis());
+    }
+    const sig = await readSignal((r) => tx.get(r), ref, game, nowMs);
+    if (sig.disqualifiedAtMs === null) return null;
+    return finish(tx, ref, signal.causeFor(sig.pos && sig.pos.battery), { endedAtMs: sig.disqualifiedAtMs, prizePct: sig.prizePct });
   });
 }
 
@@ -55,8 +85,9 @@ async function settleTimeUp(ref, nowMs, huntEndsAtMs) {
     const c = game.capture;
     const next = capture.atTimeUp(c && { state: c.state, expiresAtMs: c.expiresAt.toMillis() }, nowMs);
     if (next === 'wait') return null;
-    if (next === 'capture') return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: c.expiresAt.toMillis() });
-    return finish(tx, ref, 'time', { endedAtMs: huntEndsAtMs });
+    if (next === 'capture') return finishCapture(tx, ref, game, c.expiresAt.toMillis());
+    const sig = await readSignal((r) => tx.get(r), ref, game, huntEndsAtMs);
+    return finish(tx, ref, 'time', { endedAtMs: huntEndsAtMs, prizePct: sig.prizePct });
   });
 }
 
@@ -66,6 +97,7 @@ function publicResult(r) {
     cause: r.cause,
     winner: r.winner,
     prize: r.prize,
+    prizePct: r.prizePct === undefined ? 100 : r.prizePct,
     capturerUid: r.capturerUid || null,
     endedAt: r.endedAt.toMillis(),
   };
@@ -102,8 +134,26 @@ exports.startGame = onCall(opts, async (request) => {
   return { ok: true };
 });
 
+// Cercle calculé une seule fois puis figé sous `id` : tous les chasseurs reçoivent le même.
+// `source` donne la position de départ, ou une raison de ne pas fabriquer de cercle.
+async function frozenCircle(ref, id, source) {
+  const revealRef = ref.collection('reveals').doc(id);
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(revealRef);
+    if (existing.exists) return existing.data();
+    const { reason, pos, diameterM } = await source(tx);
+    if (reason) return { reason };
+    const c = schedule.makeCircle(pos.lat, pos.lng, diameterM);
+    tx.set(revealRef, c);
+    return c;
+  });
+}
+
+const publicCircle = (c) => ({ lat: c.lat, lng: c.lng, radiusM: c.radiusM });
+
 // Seule porte d'accès au cercle du fugitif. Un chasseur n'obtient le cercle que
-// pendant une fenêtre d'apparition ; le même cercle est servi à tous les chasseurs.
+// pendant une fenêtre d'apparition, ou figé sur la dernière position connue quand le
+// signal est perdu depuis 2 minutes ; le même cercle est servi à tous les chasseurs.
 // Le fugitif reçoit le calendrier (pour être prévenu), jamais le cercle.
 exports.getReveal = onCall(opts, async (request) => {
   const uid = requireAuth(request);
@@ -116,8 +166,8 @@ exports.getReveal = onCall(opts, async (request) => {
   }
 
   const now = Date.now();
-  const captured = await settleExpiredCapture(ref, now);
-  if (captured) game = { ...game, status: 'over', result: captured };
+  const settled = await settleDue(ref, now);
+  if (settled) game = { ...game, status: 'over', result: settled };
   const cfg = schedule.configOf(game);
   const st = schedule.state(game.startedAt.toMillis(), now, cfg);
   // `config` : ce que le serveur applique réellement (affiché dans l'app pour diagnostiquer).
@@ -137,25 +187,61 @@ exports.getReveal = onCall(opts, async (request) => {
     return { ...base, phase: 'over', nextRevealAt: null, circle: null, result: publicResult(result) };
   }
   const isFugitive = uid === game.fugitiveUid;
+  const sig = await readSignal((r) => r.get(), ref, game, now);
+  base.prizePct = sig.prizePct;
+  base.signalLostMs = sig.totalMs;
+
+  // Signal perdu : ni apparition ni indice. Au-delà de la tolérance, les chasseurs voient
+  // en continu la dernière position connue, figée.
+  if (sig.currentMs) {
+    base.signalLostSince = sig.lastAtMs;
+    if (isFugitive || sig.currentMs < signal.TOLERANCE_MS || !sig.pos) return { ...base, circle: null };
+    const diameterM = schedule.diameterAt(sig.lastAtMs - game.startedAt.toMillis(), cfg);
+    const c = await frozenCircle(ref, `lost-${sig.lastAtMs}`, async () => ({ pos: sig.pos, diameterM }));
+    return { ...base, circle: null, lastKnown: { ...publicCircle(c), at: sig.lastAtMs } };
+  }
+
   if (!st.current) return { ...base, circle: null };
   base.revealStartsAt = st.current.startsAt;
   base.revealEndsAt = st.current.endsAt;
   if (isFugitive) return { ...base, circle: null };
 
-  const revealRef = ref.collection('reveals').doc(String(st.current.index));
-  const circle = await db.runTransaction(async (tx) => {
-    const existing = await tx.get(revealRef);
-    if (existing.exists) return existing.data();
+  const circle = await frozenCircle(ref, String(st.current.index), async (tx) => {
     const posSnap = await tx.get(ref.collection('positions').doc(game.fugitiveUid));
     if (!posSnap.exists) return { reason: 'no-position' };
     const pos = posSnap.data();
     if (now - pos.at.toMillis() > POSITION_MAX_AGE_MS) return { reason: 'stale-position' };
-    const c = schedule.makeCircle(pos.lat, pos.lng, st.current.diameterM);
-    tx.set(revealRef, c);
-    return c;
+    return { pos, diameterM: st.current.diameterM };
   });
   if (circle.reason) return { ...base, circle: null, reason: circle.reason };
-  return { ...base, circle: { lat: circle.lat, lng: circle.lng, radiusM: circle.radiusM } };
+  return { ...base, circle: publicCircle(circle) };
+});
+
+// Compte les coupures du fugitif : sans ce déclencheur, une coupure serait oubliée dès la
+// reconnexion si personne n'avait interrogé le serveur entre-temps.
+exports.trackSignal = onDocumentWritten({ ...opts, document: 'games/{code}/positions/{uid}' }, async (event) => {
+  const { before, after } = event.data;
+  if (!after.exists) return;
+  const ref = db.collection('games').doc(event.params.code);
+  await db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (!game || game.status !== 'running' || event.params.uid !== game.fugitiveUid) return;
+    const previous = before.exists ? before.data() : null;
+    const fromMs = previous ? previous.at.toMillis() : game.startedAt.toMillis();
+    const sig = signal.status({
+      gaps: game.signal && game.signal.gaps,
+      lastAtMs: fromMs,
+      nowMs: after.data().at.toMillis(),
+      huntEndsAtMs: huntEndsAtOf(game),
+    });
+    if (!sig.currentMs) return;
+    tx.update(ref, { [`signal.gaps.${fromMs}`]: sig.currentMs });
+    // Reconnexion après 5 minutes cumulées : trop tard. Une capture restée sans réponse avant
+    // la coupure est laissée à settleDue.
+    const c = game.capture;
+    if (sig.disqualifiedAtMs === null || (c && c.state === 'pending')) return;
+    finish(tx, ref, signal.causeFor(previous && previous.battery), { endedAtMs: sig.disqualifiedAtMs, prizePct: sig.prizePct });
+  });
 });
 
 function positionOf(snap) {
@@ -171,7 +257,7 @@ exports.requestCapture = onCall(opts, async (request) => {
   const uid = requireAuth(request);
   const ref = gameRef(request.data && request.data.code);
   const nowMs = Date.now();
-  await settleExpiredCapture(ref, nowMs); // une demande ancienne sans réponse est tranchée d'abord
+  await settleDue(ref, nowMs); // demande ancienne sans réponse, ou disqualification : tranchées d'abord
   const answer = await db.runTransaction(async (tx) => {
     const [gameSnap, meSnap] = await Promise.all([tx.get(ref), tx.get(ref.collection('players').doc(uid))]);
     if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
@@ -231,7 +317,7 @@ exports.answerCapture = onCall(opts, async (request) => {
       throw new HttpsError('failed-precondition', 'Aucune demande de capture en cours.');
     }
     const expired = c.expiresAt.toMillis() <= nowMs;
-    if (accept || expired) return finish(tx, ref, 'capture', { capturerUid: c.hunterUid, endedAtMs: accept ? nowMs : c.expiresAt.toMillis() });
+    if (accept || expired) return finishCapture(tx, ref, game, accept ? nowMs : c.expiresAt.toMillis());
     tx.update(ref, { 'capture.state': 'declined' });
     return null;
   });
@@ -244,6 +330,7 @@ exports.abandon = onCall(opts, async (request) => {
   const uid = requireAuth(request);
   const ref = gameRef(request.data && request.data.code);
   const nowMs = Date.now();
+  await settleDue(ref, nowMs); // abandonner après coup n'efface pas une disqualification
   const result = await db.runTransaction(async (tx) => {
     const game = (await tx.get(ref)).data();
     if (!game) throw new HttpsError('not-found', 'Partie introuvable.');
@@ -253,10 +340,10 @@ exports.abandon = onCall(opts, async (request) => {
     const st = schedule.state(game.startedAt.toMillis(), nowMs, schedule.configOf(game));
     const c = game.capture;
     const cause = atAbandon(c, st.phase === 'over');
-    if (cause === 'capture') {
-      return finish(tx, ref, cause, { capturerUid: c.hunterUid, endedAtMs: Math.min(nowMs, c.expiresAt.toMillis()) });
-    }
-    return finish(tx, ref, cause, { endedAtMs: cause === 'time' ? st.huntEndsAt : nowMs });
+    if (cause === 'capture') return finishCapture(tx, ref, game, Math.min(nowMs, c.expiresAt.toMillis()));
+    const endedAtMs = cause === 'time' ? st.huntEndsAt : nowMs;
+    const sig = await readSignal((r) => tx.get(r), ref, game, endedAtMs);
+    return finish(tx, ref, cause, { endedAtMs, prizePct: sig.prizePct });
   });
   return { result: publicResult(result) };
 });

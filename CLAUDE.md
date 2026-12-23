@@ -9,7 +9,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## Pile et structure
 - `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `game_panels.dart`, `background_setup.dart`), `theme.dart` (couleurs, polices Barlow).
-- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame`, `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime), `abandon` (abandon du fugitif, règles dans `abandon.js`), `requestCapture` et `answerCapture` (règles `capture.js` : distance de 15 m vérifiée par le serveur, fenêtre de 10 s ; sans réponse du fugitif la capture est validée, il peut la contester et le chasseur patiente alors 30 s ; une demande restée sans réponse est tranchée au prochain `getReveal`) ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
+- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame`, `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime), `abandon` (abandon du fugitif, règles dans `abandon.js`), `requestCapture` et `answerCapture` (règles `capture.js` : distance de 15 m vérifiée par le serveur, fenêtre de 10 s ; sans réponse du fugitif la capture est validée, il peut la contester et le chasseur patiente alors 30 s ; une demande restée sans réponse est tranchée au prochain `getReveal`) ; `signal.js` porte la perte de signal (§9 : coupure comptée depuis la dernière position reçue, au-delà de 90 s ; 2 min tolérées à chaque coupure puis -10 % de prime par minute ; 5 min cumulées = disqualification, ou partie annulée si batterie sous 5 %) ; le déclencheur `trackSignal` enregistre les coupures dans `games/{code}.signal.gaps` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
 - `firestore.rules`, `firebase.json` : règles et config de déploiement.
 - Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
 - appId Android : `app.bountytrail.bounty_trail`.
@@ -18,7 +18,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - App : `flutter pub get`, `flutter analyze`, `flutter test`, `flutter run`.
 - **Mode aperçu** (données fictives, sans Firebase ni GPS) : `flutter run -d chrome --dart-define=UI_PREVIEW=true`.
 - Captures d'écran locales : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin/dossier`.
-- Functions : `cd functions && npm install && npm test` (`node --test`, tests dans `schedule.test.js`).
+- Functions : `cd functions && npm install && npm test` (`node --test`, tests dans les `*.test.js`).
 - Déploiement (plan Blaze requis, Simon le lance lui-même) : `firebase deploy --only functions,firestore:rules --project bounty-trail`.
 
 ## CI (GitHub Actions)
@@ -34,7 +34,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
 
 ## Reste à faire
-Détresse, sortie de zone, indices, leurres, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+Test écran verrouillé avant de fusionner la perte de signal (un fugitif honnête serait disqualifié) ; détresse, sortie de zone, indices, leurres, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
 
 ## Interface
 - Maquette de l'écran de partie (Claude Design, privée, compte de Simon) : https://claude.ai/artifact/MdXLXCyTmo9KkpdDrBgCFr. Le code fait foi pour ce qui est déjà implémenté.

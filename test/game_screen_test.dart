@@ -202,6 +202,34 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('signal perdu : le chasseur voit la dernière position connue et la prime', (tester) async {
+    final last = Circle(lat: 48.85, lng: 2.35, radiusM: 150);
+    await open(tester, Reveal(phase: 'hunt', prizePct: 90, signalLostMs: 180000, signalLostSince: after(-180), lastKnown: last, lastKnownAt: after(-180), huntEndsAt: after(3000)), fugitive: false);
+    expect(find.text('Signal du fugitif perdu'), findsOneWidget);
+    expect(find.textContaining('Dernière position connue à'), findsOneWidget);
+    expect(find.text('Prime 90 %'), findsOneWidget);
+    expect(tester.widget<HuntMap>(find.byType(HuntMap)).circle, same(last));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('signal perdu : le fugitif est alerté, sans cercle', (tester) async {
+    final v = await open(tester, Reveal(phase: 'hunt', signalLostMs: 100000, signalLostSince: after(-100), huntEndsAt: after(3000)), fugitive: true);
+    expect(find.text('Ton signal est perdu'), findsOneWidget);
+    expect(find.textContaining('sur 5:00'), findsOneWidget);
+    expect(tester.widget<HuntMap>(find.byType(HuntMap)).circle, isNull);
+    expect(v.warnings, 1);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  test('getReveal : perte de signal', () {
+    final r = Reveal.fromMap({'phase': 'hunt', 'prizePct': 80, 'signalLostSince': 1000, 'lastKnown': {'lat': 1, 'lng': 2, 'radiusM': 75, 'at': 1000}});
+    expect(r.prizePct, 80);
+    expect(r.lastKnown!.radiusM, 75);
+    expect(r.lastKnownAt!.millisecondsSinceEpoch, 1000);
+  });
+
   test('getReveal : heure de fin de la chasse', () {
     expect(Reveal.fromMap({'phase': 'hunt', 'huntEndsAt': 7000}).huntEndsAt!.millisecondsSinceEpoch, 7000);
     expect(Reveal.fromMap({'phase': 'hunt'}).huntEndsAt, isNull);

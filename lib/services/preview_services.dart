@@ -158,7 +158,7 @@ class PreviewGameService extends GameService {
   }
 
   @override
-  Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {}
+  Future<void> sendPosition(String code, double lat, double lng, double accuracy, {int? battery}) async {}
 
   @override
   Future<void> leave(String code) async {
