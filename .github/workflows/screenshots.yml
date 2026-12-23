@@ -23,14 +23,22 @@ jobs:
       - run: flutter pub get
       - name: Générer les captures
         run: flutter test test/screenshots --dart-define=SCREENSHOTS_DIR="$GITHUB_WORKSPACE/screenshots"
+      # L'envoi est non bloquant : on vérifie donc ici que les images existent bien.
+      - name: Vérifier les captures
+        run: ls screenshots/*.png
       - uses: actions/upload-artifact@v4
         id: upload
+        continue-on-error: true
         with:
           name: captures-ecran
           path: screenshots/*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Signaler les captures non envoyées
+        if: steps.upload.outcome == 'failure'
+        run: echo "::warning::Captures générées mais non envoyées (quota de stockage plein ?). Voir l'étape upload-artifact."
       - name: Résumé du job
+        if: steps.upload.outcome == 'success'
         run: |
           {
             echo "## Captures d'écran"
@@ -40,7 +48,7 @@ jobs:
             ls screenshots | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Commentaire sur la PR
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.upload.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
