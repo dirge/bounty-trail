@@ -152,6 +152,12 @@ class PreviewGameService extends GameService {
   }
 
   @override
+  Future<void> abandon(String code) async {
+    _phase = 'over';
+    _result = const GameResult(cause: 'abandon', winner: 'hunters', prize: 'hunters');
+  }
+
+  @override
   Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {}
 
   @override

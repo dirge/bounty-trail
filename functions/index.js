@@ -7,6 +7,7 @@ const schedule = require('./schedule');
 const { notReady } = require('./players');
 const { outcomeFor } = require('./outcome');
 const capture = require('./capture');
+const { atAbandon } = require('./abandon');
 
 initializeApp();
 const db = getFirestore();
@@ -235,4 +236,27 @@ exports.answerCapture = onCall(opts, async (request) => {
     return null;
   });
   return result ? { result: publicResult(result) } : { declined: true };
+});
+
+// Le fugitif abandonne (la double confirmation est faite par l'appli) : la partie se termine.
+// Un chasseur, lui, quitte simplement la partie en supprimant sa fiche.
+exports.abandon = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const nowMs = Date.now();
+  const result = await db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (!game) throw new HttpsError('not-found', 'Partie introuvable.');
+    if (uid !== game.fugitiveUid) throw new HttpsError('permission-denied', 'Seul le fugitif peut abandonner la partie.');
+    if (game.status === 'over') return game.result;
+    if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    const st = schedule.state(game.startedAt.toMillis(), nowMs, schedule.configOf(game));
+    const c = game.capture;
+    const cause = atAbandon(c, st.phase === 'over');
+    if (cause === 'capture') {
+      return finish(tx, ref, cause, { capturerUid: c.hunterUid, endedAtMs: Math.min(nowMs, c.expiresAt.toMillis()) });
+    }
+    return finish(tx, ref, cause, { endedAtMs: cause === 'time' ? st.huntEndsAt : nowMs });
+  });
+  return { result: publicResult(result) };
 });

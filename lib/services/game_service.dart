@@ -303,6 +303,15 @@ class GameService {
     }
   }
 
+  /// Le fugitif abandonne : le serveur met fin à la partie.
+  Future<void> abandon(String code) async {
+    try {
+      await _functions.httpsCallable('abandon').call({'code': code});
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Abandon impossible.'));
+    }
+  }
+
   /// Envoie ma position. Personne ne peut la relire côté client (voir firestore.rules).
   Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {
     final uid = await ensureSignedIn();

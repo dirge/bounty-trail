@@ -24,6 +24,8 @@ class _FixedService extends PreviewGameService {
   final CaptureRequest? capture;
   final requests = <String>[];
   final answers = <bool>[];
+  final abandons = <String>[];
+  final departures = <String>[];
   String? refusal; // message d'un refus du serveur
 
   @override
@@ -38,6 +40,10 @@ class _FixedService extends PreviewGameService {
 
   @override
   Future<void> answerCapture(String code, {required bool accept}) async => answers.add(accept);
+  @override
+  Future<void> abandon(String code) async => abandons.add(code);
+  @override
+  Future<void> leave(String code) async => departures.add(code);
 }
 
 void main() {
@@ -158,6 +164,41 @@ void main() {
     final capture = CaptureRequest(state: 'pending', hunterUid: 'alice', hunterName: 'Alice', expiresAt: after(-2));
     await open(tester, reveal, fugitive: true, service: _FixedService(reveal, capture: capture));
     expect(find.textContaining('demande à te capturer'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets("le fugitif n'abandonne qu'après deux confirmations", (tester) async {
+    final reveal = Reveal(phase: 'hunt', nextRevealAt: after(9), huntEndsAt: after(3000));
+    final service = _FixedService(reveal);
+    await open(tester, reveal, fugitive: true, service: service);
+    expect(tester.takeException(), isNull); // le bouton tient sur un petit écran, alerte comprise
+    await tester.tap(find.text('Abandonner'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Rester'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.abandons, isEmpty);
+    await tester.tap(find.text('Abandonner'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Abandonner').last);
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.abandons, isEmpty);
+    await tester.tap(find.text('Confirmer'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.abandons, ['DEMO']);
+    await close(tester);
+  });
+
+  testWidgets('un chasseur quitte la partie après confirmation', (tester) async {
+    final reveal = Reveal(phase: 'hunt', nextRevealAt: after(60), huntEndsAt: after(3000));
+    final service = _FixedService(reveal);
+    await open(tester, reveal, fugitive: false, service: service);
+    expect(find.text('Abandonner'), findsNothing);
+    await tester.tap(find.text('Quitter la partie'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Quitter'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.departures, ['DEMO']);
+    expect(service.abandons, isEmpty);
     await close(tester);
   });
 
