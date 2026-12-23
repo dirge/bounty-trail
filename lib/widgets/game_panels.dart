@@ -298,6 +298,13 @@ class GameOverPanel extends StatelessWidget {
               const SizedBox(height: 18),
               Text(result.message(isFugitive: isFugitive, myUid: myUid), style: body),
               const Spacer(),
+              if (!result.cancelled) ...[
+                const Divider(),
+                Row(children: [
+                  const Expanded(child: Text('Prime en jeu', style: TextStyle(fontSize: 18, color: AppColors.muted))),
+                  Text('${result.prizePct} %', style: displayStyle(30)),
+                ]),
+              ],
               if (huntMin != null) ...[
                 const Divider(),
                 Row(children: [

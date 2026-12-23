@@ -1,13 +1,14 @@
 /// Issue d'une partie, telle que l'enregistre le serveur (functions/outcome.js,
 /// règles v0.5 §9). Le serveur donne la cause ; les messages sont écrits ici.
 class GameResult {
-  const GameResult({required this.cause, required this.winner, required this.prize, this.capturerUid});
+  const GameResult({required this.cause, required this.winner, required this.prize, this.capturerUid, this.prizePct = 100});
 
   /// time | capture | abandon | forbidden-zone | out-of-zone | signal-fault | signal-breakdown
   final String cause;
   final String winner; // fugitive | hunters | none (partie annulée)
   final String prize; // fugitive | capturer | hunters (parts égales) | none
   final String? capturerUid;
+  final int prizePct; // ce qui reste de la prime après les pénalités
 
   /// Serveur pas encore à jour : seule la fin du temps existait, le fugitif gagne.
   static const timeUp = GameResult(cause: 'time', winner: 'fugitive', prize: 'fugitive');
@@ -17,6 +18,7 @@ class GameResult {
         winner: m['winner'] as String,
         prize: m['prize'] as String,
         capturerUid: m['capturerUid'] as String?,
+        prizePct: (m['prizePct'] as num?)?.toInt() ?? 100,
       );
 
   bool get cancelled => winner == 'none';
@@ -44,9 +46,10 @@ class GameResult {
     final mine = capturerUid != null && capturerUid == myUid;
     switch (cause) {
       case 'time':
+        final share = prizePct < 100 ? 'la prime restante' : 'toute la prime';
         return isFugitive
-            ? "Personne ne t'a capturé : tu gardes toute la prime."
-            : "Personne n'a capturé le fugitif : il garde toute la prime.";
+            ? "Personne ne t'a capturé : tu gardes $share."
+            : "Personne n'a capturé le fugitif : il garde $share.";
       case 'capture':
         if (isFugitive) return "Un chasseur t'a capturé. Tu perds la prime.";
         return mine

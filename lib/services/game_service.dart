@@ -60,12 +60,18 @@ class Circle {
   final double lat;
   final double lng;
   final double radiusM;
+
+  factory Circle.fromMap(Map<Object?, Object?> m) => Circle(
+        lat: (m['lat'] as num).toDouble(),
+        lng: (m['lng'] as num).toDouble(),
+        radiusM: (m['radiusM'] as num).toDouble(),
+      );
 }
 
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt});
 
   final String phase; // hunt | over
   final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
@@ -77,24 +83,30 @@ class Reveal {
   final int? huntMin; // paramètres réellement appliqués par le serveur (null = serveur pas à jour)
   final int? revealEveryMin;
   final DateTime? serverNow; // horloge du serveur au moment de la réponse
+  // Perte de signal du fugitif (règles v0.6 §9).
+  final int prizePct; // ce qui reste de la prime après les pénalités
+  final int signalLostMs; // cumul sur la partie, coupure en cours comprise
+  final DateTime? signalLostSince; // dernière position reçue ; null = signal présent
+  final Circle? lastKnown; // figé, chez les chasseurs après 2 minutes de coupure
+  final DateTime? lastKnownAt;
 
   static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
 
   factory Reveal.fromMap(Map<Object?, Object?> m) {
     final c = m['circle'] as Map<Object?, Object?>?;
+    final last = m['lastKnown'] as Map<Object?, Object?>?;
     final cfg = m['config'] as Map<Object?, Object?>?;
     return Reveal(
       huntMin: (cfg?['huntMin'] as num?)?.toInt(),
       revealEveryMin: (cfg?['revealEveryMin'] as num?)?.toInt(),
       phase: m['phase'] as String,
       result: m['result'] == null ? null : GameResult.fromMap(m['result'] as Map<Object?, Object?>),
-      circle: c == null
-          ? null
-          : Circle(
-              lat: (c['lat'] as num).toDouble(),
-              lng: (c['lng'] as num).toDouble(),
-              radiusM: (c['radiusM'] as num).toDouble(),
-            ),
+      circle: c == null ? null : Circle.fromMap(c),
+      prizePct: (m['prizePct'] as num?)?.toInt() ?? 100,
+      signalLostMs: (m['signalLostMs'] as num?)?.toInt() ?? 0,
+      signalLostSince: _ms(m['signalLostSince']),
+      lastKnown: last == null ? null : Circle.fromMap(last),
+      lastKnownAt: _ms(last?['at']),
       nextRevealAt: _ms(m['nextRevealAt']),
       revealEndsAt: _ms(m['revealEndsAt']),
       huntEndsAt: _ms(m['huntEndsAt']),
@@ -313,12 +325,13 @@ class GameService {
   }
 
   /// Envoie ma position. Personne ne peut la relire côté client (voir firestore.rules).
-  Future<void> sendPosition(String code, double lat, double lng, double accuracy) async {
+  Future<void> sendPosition(String code, double lat, double lng, double accuracy, {int? battery}) async {
     final uid = await ensureSignedIn();
     await _game(code).collection('positions').doc(uid).set({
       'lat': lat,
       'lng': lng,
       'accuracy': accuracy,
+      'battery': ?battery,
       'at': FieldValue.serverTimestamp(),
     });
   }

@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../game_result.dart';
+import '../services/battery_service.dart';
 import '../services/game_service.dart';
 import '../services/location_service.dart';
 import '../services/preview_services.dart' show uiPreview;
@@ -17,13 +18,14 @@ import '../widgets/hunt_map.dart';
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
 /// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.4 §5).
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key, required this.service, required this.code, required this.isFugitive, this.location, this.vibration = const VibrationService()});
+  const GameScreen({super.key, required this.service, required this.code, required this.isFugitive, this.location, this.vibration = const VibrationService(), this.battery = const BatteryService()});
 
   final GameService service;
   final String code;
   final bool isFugitive;
   final LocationService? location;
   final VibrationService vibration;
+  final BatteryService battery;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -42,6 +44,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Reveal? _reveal;
   LatLng? _me;
   double _lastAccuracy = 0;
+  int? _batteryLevel; // relevé au fil des contrôles, joint à chaque position
+  bool _signalWasLost = false; // fugitif : alerte à donner au retour de la connexion
   DateTime? _lastSent;
   // Décalage entre l'horloge du serveur et celle du téléphone (les 30 s d'apparition
   // sont trop courtes pour tolérer une horloge qui avance ou retarde).
@@ -137,6 +141,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Future<void> _checkTracking() async {
     if (_checking || _reveal?.phase == 'over') return;
     _checking = true;
+    // Sans attendre : la position part avec le dernier niveau connu.
+    unawaited(widget.battery.level().then((v) => _batteryLevel = v ?? _batteryLevel));
     try {
       final access = await _location.checkAccess();
       if (!mounted || _reveal?.phase == 'over') return;
@@ -182,7 +188,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Future<void> _send(double lat, double lng, double accuracy) async {
     _lastSent = DateTime.now();
     try {
-      await widget.service.sendPosition(widget.code, lat, lng, accuracy);
+      await widget.service.sendPosition(widget.code, lat, lng, accuracy, battery: _batteryLevel);
     } catch (_) {
       // Un envoi raté est rattrapé par le suivant.
     }
@@ -199,6 +205,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       if (r.serverNow != null) _skew = r.serverNow!.difference(DateTime.now());
       if (r.circle != null && _reveal?.circle == null) widget.vibration.reveal();
+      // Nouvelle coupure, en cours ou déjà refermée : le fugitif en est averti dès qu'il la voit.
+      if (widget.isFugitive && r.signalLostMs > (_reveal?.signalLostMs ?? 0) && !_signalWasLost) widget.vibration.warning();
+      _signalWasLost = r.signalLostSince != null;
       setState(() {
         _reveal = r;
         _error = null;
@@ -207,6 +216,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       final target = r.circle != null ? r.revealEndsAt : r.nextRevealAt;
       if (target != null) wait = target.difference(now) + const Duration(milliseconds: 500);
       if (r.reason == 'no-position' || r.reason == 'stale-position') wait = const Duration(seconds: 3);
+      // Une coupure du signal peut survenir à tout moment : interrogation toutes les 30 s au plus.
+      if (wait > const Duration(seconds: 30)) wait = const Duration(seconds: 30);
       if (r.phase == 'over') {
         // Fin de partie : on arrête le suivi (et donc le service de premier plan et sa notification).
         _stopTracking();
@@ -286,7 +297,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   child: Stack(fit: StackFit.expand, children: [
                     HuntMap(
                       me: _me,
-                      circle: !widget.isFugitive && _revealing ? r?.circle : null,
+                      circle: widget.isFugitive ? null : (_revealing ? r?.circle : r?.lastKnown),
                       meColor: AppColors.role(isFugitive: widget.isFugitive),
                     ),
                     // Sur la carte pour ne pas prendre de hauteur ; masqué pendant qu'il faut répondre à une capture.
@@ -326,6 +337,28 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return end != null && _now.isBefore(end);
   }
 
+  /// « 3:05 » pour une durée.
+  String _minSec(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  String _clock(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  /// Signal du fugitif perdu (règles v0.6 §9) : aucun indice, puis la dernière position connue.
+  Widget _lostHeader(Reveal r) {
+    final last = r.lastKnownAt;
+    return GameHeader(
+      isFugitive: widget.isFugitive,
+      title: widget.isFugitive ? 'Ton signal est perdu' : 'Signal du fugitif perdu',
+      value: _minSec(_now.difference(r.signalLostSince!)),
+      detail: widget.isFugitive
+          ? 'Vérifie ton GPS et ton réseau. Disqualification à 5 min cumulées.'
+          : last == null
+              ? 'Aucune position pour le moment.'
+              : 'Dernière position connue à ${_clock(last)}.',
+      trailing: 'Prime ${r.prizePct} %',
+      danger: widget.isFugitive,
+    );
+  }
+
   Widget _header(Reveal? r) {
     GameHeader header(String title, {String? value, int? ring, int ringTotal = 30, String? detail, bool danger = false}) => GameHeader(
           isFugitive: widget.isFugitive,
@@ -335,7 +368,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           ringTotal: ringTotal,
           detail: detail,
           danger: danger,
-          trailing: r?.phase == 'hunt' && r?.huntEndsAt != null ? 'Fin dans ${_countdown(r!.huntEndsAt!)}' : null,
+          trailing: r?.phase == 'hunt' && r?.huntEndsAt != null
+              ? [if (r!.prizePct < 100) 'Prime ${r.prizePct} %', 'Fin dans ${_countdown(r.huntEndsAt!)}'].join(' · ')
+              : null,
         );
 
     if (r == null) return header('Connexion au serveur du jeu…');
@@ -343,6 +378,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (widget.isFugitive && capture != null) {
       return header('${capture.hunterName} est sur toi', ring: _secondsTo(capture.expiresAt), ringTotal: 10, danger: true);
     }
+    if (r.signalLostSince != null) return _lostHeader(r);
     if (_revealing) {
       final left = _secondsTo(r.revealEndsAt!);
       if (widget.isFugitive) return header('Ton cercle est visible', ring: left, danger: true);
@@ -418,7 +454,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final blocked = access != null && access != LocationAccess.granted;
     return GameFooter(
       message: blocked ? access.message : _hint(r),
-      error: _error,
+      error: _error ?? _signalNote(r),
       // Ce que le serveur applique vraiment : repère des Cloud Functions pas à jour (builds de test).
       debugInfo: !kDebugMode || uiPreview || r == null
           ? null
@@ -433,8 +469,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Le fugitif garde sous les yeux le temps de coupure déjà consommé.
+  String? _signalNote(Reveal? r) {
+    if (r == null || !widget.isFugitive || r.signalLostMs == 0) return null;
+    return 'Signal perdu au total : ${_minSec(Duration(milliseconds: r.signalLostMs))} sur 5:00. Prime ${r.prizePct} %.';
+  }
+
   String _hint(Reveal? r) {
     if (r == null) return 'La partie est lancée.';
+    if (r.signalLostSince != null) {
+      if (widget.isFugitive) return 'Les chasseurs savent que ton signal est perdu.';
+      return r.lastKnown == null ? 'Ni position ni indice pour le moment.' : 'La zone est figée : il a pu bouger depuis.';
+    }
     if (_revealing) {
       if (widget.isFugitive) return 'Change de direction dès que le cercle a disparu.';
       if (r.circle != null) return 'Mémorise la zone, elle va disparaître.';
