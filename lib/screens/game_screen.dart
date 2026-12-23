@@ -283,11 +283,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             : Column(children: [
                 _header(r),
                 Expanded(
-                  child: HuntMap(
-                    me: _me,
-                    circle: !widget.isFugitive && _revealing ? r?.circle : null,
-                    meColor: AppColors.role(isFugitive: widget.isFugitive),
-                  ),
+                  child: Stack(fit: StackFit.expand, children: [
+                    HuntMap(
+                      me: _me,
+                      circle: !widget.isFugitive && _revealing ? r?.circle : null,
+                      meColor: AppColors.role(isFugitive: widget.isFugitive),
+                    ),
+                    // Sur la carte pour ne pas prendre de hauteur ; masqué pendant qu'il faut répondre à une capture.
+                    if (r != null && !(widget.isFugitive && _pendingCapture != null))
+                      Positioned(top: 8, right: 8, child: _quitButton()),
+                  ]),
                 ),
                 if (r != null) _captureBar(),
                 // Le fugitif qui doit répondre n'a de place que pour la demande.
@@ -358,6 +363,55 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (r.huntEndsAt != null) return header('Dernière ligne droite', value: _countdown(r.huntEndsAt!));
     return header('Plus aucune apparition prévue');
   }
+
+  Future<bool> _confirm(String title, String message, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Rester')),
+            TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(action)),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Abandon du fugitif : deux confirmations (règles v0.6 §9).
+  Future<void> _abandon() async {
+    if (!await _confirm('Abandonner la partie ?', 'Tu perds et les chasseurs se partagent la prime.', 'Abandonner')) return;
+    if (!mounted) return;
+    if (!await _confirm('Confirmer l’abandon', 'La partie se termine pour tout le monde. C’est définitif.', 'Confirmer')) return;
+    if (!mounted || _reveal?.phase == 'over') return;
+    try {
+      await widget.service.abandon(widget.code);
+      if (mounted) await _refresh();
+    } on GameException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Connexion perdue, réessaie.');
+    }
+  }
+
+  /// Un chasseur quitte la partie, qui continue sans lui (règles v0.6 §9).
+  Future<void> _quit() async {
+    if (!await _confirm('Quitter la partie ?', 'La partie continue sans toi et tu ne pourras pas la rejoindre.', 'Quitter')) return;
+    if (!mounted || _reveal?.phase == 'over') return;
+    final navigator = Navigator.of(context);
+    _stopTracking();
+    await widget.service.session.clearGame();
+    // Sans attendre : hors réseau, Firestore envoie la suppression au retour de la connexion.
+    unawaited(widget.service.leave(widget.code).catchError((Object _) {}));
+    navigator.maybePop();
+  }
+
+  /// Discret et toujours confirmé : abandon du fugitif, ou départ d'un chasseur.
+  Widget _quitButton() => TextButton(
+        onPressed: widget.isFugitive ? _abandon : _quit,
+        style: TextButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: AppColors.muted),
+        child: Text(widget.isFugitive ? 'Abandonner' : 'Quitter la partie'),
+      );
 
   Widget _footer(Reveal? r) {
     final access = _access;
