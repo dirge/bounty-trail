@@ -23,7 +23,6 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## CI (GitHub Actions)
 - `build.yml` : `flutter analyze`, `flutter test`, puis `flutter build apk --debug` (artefact `bounty-trail-debug-apk`). Il ne réessaie le build que si l'échec vient du téléchargement du NDK.
-- `screenshots.yml` : génère les PNG de l'aperçu (artefact `captures-ecran`) et commente la PR.
 - Avant de proposer une PR, lancer `flutter analyze` et `flutter test` (et `npm test` si `functions/` change).
 
 ## Pièges connus

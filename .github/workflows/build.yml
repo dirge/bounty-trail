@@ -24,9 +24,12 @@ jobs:
       # Gradle télécharge le NDK (~600 Mo) via sdkmanager; le téléchargement
       # échoue parfois (zip tronqué). On réessaie en supprimant l'installation partielle.
       - name: Build debug APK (avec nouvelles tentatives)
+        # `shell: bash` active pipefail (par défaut GitHub lance `bash -e` seulement) : sans lui,
+        # le code de sortie de `flutter build | tee` est celui de tee et un build raté passe au vert.
+        shell: bash
         run: |
           for attempt in 1 2 3; do
-            # pipefail est actif : le code de sortie est celui de flutter, pas de tee.
+            # pipefail est actif (shell: bash ci-dessus) : le code de sortie est celui de flutter, pas de tee.
             if flutter build apk --debug 2>&1 | tee build.log; then exit 0; fi
             # On ne réessaie que pour un problème de téléchargement du NDK ; toute autre erreur est définitive.
             if ! grep -qiE "sdkmanager|ndk;|zip END header|unexpected end of|Premature end|Read timed out|Connection reset|Could not (GET|HEAD|download)" build.log; then
@@ -38,7 +41,16 @@ jobs:
             sleep 10
           done
           exit 1
+      # Non bloquant : quand le quota de stockage des artefacts est plein, l'analyse, les tests
+      # et le build doivent quand même donner le résultat de la CI.
       - uses: actions/upload-artifact@v4
+        id: upload
+        continue-on-error: true
         with:
           name: bounty-trail-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          # Un APK pèse ~100 Mo : sans durée, chacun reste 90 jours et le quota de stockage est vite atteint.
+          retention-days: 3
+      - name: Signaler l'APK non envoyé
+        if: steps.upload.outcome == 'failure'
+        run: echo "::warning::APK compilé mais non envoyé (quota de stockage plein ?). Voir l'étape upload-artifact."
