@@ -1,5 +1,7 @@
 package app.bountytrail.bounty_trail
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createAlertChannel()
         // Appelé par lib/services/vibration_service.dart.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.bountytrail/vibration")
             .setMethodCallHandler { call, result ->
@@ -38,6 +41,14 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /** Canal des alertes de détresse (même identifiant que functions/distress.js). */
+    private fun createAlertChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel("alerte", "Alertes de détresse", NotificationManager.IMPORTANCE_HIGH)
+        channel.enableVibration(true)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     /** Écran « Lancement d'applications » de Huawei (son nom varie selon EMUI), sinon la fiche de l'appli. */

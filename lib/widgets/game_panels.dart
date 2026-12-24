@@ -326,3 +326,26 @@ class GameOverPanel extends StatelessWidget {
     );
   }
 }
+
+/// Bouton d'alerte (règles v0.6 §11), accessible pendant toute la partie. Un appui long le
+/// déclenche, pour éviter les alertes parties d'une poche.
+class DistressButton extends StatelessWidget {
+  const DistressButton({super.key, required this.onTrigger, this.busy = false});
+
+  final VoidCallback onTrigger;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+      icon: const Icon(Icons.sos),
+      label: Text(busy ? 'Envoi…' : 'Alerte'),
+      onPressed: busy
+          ? null
+          : () => ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Maintiens le bouton appuyé pour donner l’alerte.'))),
+      onLongPress: busy ? null : onTrigger,
+    );
+  }
+}

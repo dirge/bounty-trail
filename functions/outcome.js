@@ -5,6 +5,7 @@
 //   prize  : qui touche la prime ('fugitive' | 'capturer' | 'hunters' = parts égales | 'none')
 // La cause est enregistrée telle quelle : l'appli en tire le message à afficher.
 const CAUSES = {
+  distress: { winner: 'none', prize: 'none' }, // bouton d'alerte : partie interrompue (§11)
   time: { winner: 'fugitive', prize: 'fugitive' }, // temps écoulé sans capture
   capture: { winner: 'hunters', prize: 'capturer' }, // le chasseur qui capture empoche tout
   abandon: { winner: 'hunters', prize: 'hunters' }, // le fugitif abandonne

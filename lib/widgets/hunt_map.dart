@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Circle;
 import 'package:material_ui/material_ui.dart';
@@ -13,11 +12,12 @@ class HuntMap extends StatefulWidget {
   /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
   static bool neutralBackground = false;
 
-  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter});
+  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const []});
 
   final LatLng? me;
   final Circle? circle;
   final Color meColor;
+  final List<LatLng> alerts; // joueurs en difficulté (bouton d'alerte)
 
   @override
   State<HuntMap> createState() => _HuntMapState();
@@ -38,7 +38,9 @@ class _HuntMapState extends State<HuntMap> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fit(c);
       });
-    } else if (c == null && old.me == null && widget.me != null) {
+    } else if (widget.alerts.isNotEmpty && old.alerts.isEmpty) {
+      _controller.move(widget.alerts.first, 17);
+    } else if (c == null && old.me == null && widget.me != null && widget.alerts.isEmpty) {
       _controller.move(widget.me!, 16);
     }
   }
@@ -60,13 +62,14 @@ class _HuntMapState extends State<HuntMap> {
   Widget build(BuildContext context) {
     final c = widget.circle;
     final me = widget.me;
-    final start = c != null ? LatLng(c.lat, c.lng) : (me ?? const LatLng(46.6, 2.5));
+    final alert = widget.alerts.firstOrNull;
+    final start = alert ?? (c != null ? LatLng(c.lat, c.lng) : (me ?? const LatLng(46.6, 2.5)));
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
         backgroundColor: const Color(0xFF2A2F31),
         initialCenter: start,
-        initialZoom: c != null || me != null ? 16 : 5,
+        initialZoom: c != null || me != null || alert != null ? 16 : 5,
         onMapReady: () {
           _ready = true;
           if (c != null) _fit(c);
@@ -109,6 +112,11 @@ class _HuntMapState extends State<HuntMap> {
                 ),
               ),
             ),
+          ]),
+        if (widget.alerts.isNotEmpty)
+          MarkerLayer(markers: [
+            for (final point in widget.alerts)
+              Marker(point: point, width: 44, height: 44, child: const Icon(Icons.sos, size: 44, color: AppColors.circle)),
           ]),
         const Align(
           alignment: Alignment.bottomRight,

@@ -12,6 +12,7 @@ import '../services/location_service.dart';
 import '../services/preview_services.dart' show uiPreview;
 import '../services/vibration_service.dart';
 import '../theme.dart';
+import '../widgets/distress_panel.dart';
 import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
 
@@ -57,18 +58,29 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
   bool _captureBusy = false;
   String? _captureError;
+  StreamSubscription<List<DistressAlert>>? _alertSub;
+  List<DistressAlert> _alerts = const [];
+  bool _distressBusy = false;
+  bool _overSeen = false; // fin de partie déjà vue dans Firestore
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkTracking();
+    // Sans attendre ni bloquer la partie si les notifications sont indisponibles.
+    unawaited(widget.service.registerForAlerts(widget.code).catchError((Object _) {}));
     // La partie porte la demande de capture : le fugitif a 10 s pour y répondre, on n'attend pas le sondage.
     _gameSub = widget.service.watchGame(widget.code).listen((g) {
       if (!mounted) return;
       final c = g?.capture;
       if (c != null && c.pending && widget.isFugitive && _capture?.expiresAt != c.expiresAt) widget.vibration.warning();
       setState(() => _capture = c);
+      // Partie arrêtée (alerte, abandon…) : on n'attend pas le prochain sondage.
+      if (g?.status == 'over' && !_overSeen) {
+        _overSeen = true;
+        if (_reveal != null && _reveal!.phase != 'over') _refresh();
+      }
     }, onError: (Object _) {});
     _watchdog = Timer.periodic(const Duration(seconds: 5), (_) => _checkTracking());
     _refresh();
@@ -221,7 +233,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (r.phase == 'over') {
         // Fin de partie : on arrête le suivi (et donc le service de premier plan et sa notification).
         _stopTracking();
-        widget.service.session.clearGame();
+        if (r.result?.cause == 'distress') {
+          // La partie reste mémorisée : si Android ferme l'appli, on revient à l'alerte.
+          _watchAlerts();
+        } else {
+          widget.service.session.clearGame();
+        }
         return;
       }
     } on GameException catch (e) {
@@ -235,6 +252,42 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
     _poll?.cancel(); // deux appels ont pu se croiser (retour à l'écran)
     _poll = Timer(wait, _refresh);
+  }
+
+  void _watchAlerts() {
+    _alertSub ??= widget.service.watchAlerts(widget.code).listen((alerts) {
+      if (!mounted) return;
+      if (alerts.any((a) => a.uid != widget.service.currentUid && !_alerts.any((b) => b.uid == a.uid))) {
+        widget.vibration.warning();
+      }
+      setState(() => _alerts = alerts);
+    }, onError: (Object _) {
+      if (mounted) setState(() => _error = 'Position indisponible : appelle les autres joueurs.');
+    });
+  }
+
+  /// Bouton d'alerte : aucune confirmation après l'appui long, chaque seconde compte.
+  Future<void> _distress() async {
+    if (_distressBusy) return;
+    widget.vibration.warning();
+    setState(() => _distressBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      // La position la plus fraîche possible avant que le serveur arrête la partie.
+      final me = _me;
+      if (me != null && _access == LocationAccess.granted) {
+        await _send(me.latitude, me.longitude, _lastAccuracy).timeout(const Duration(seconds: 3), onTimeout: () {});
+      }
+      await widget.service.distress(widget.code).timeout(const Duration(seconds: 15));
+      if (mounted) await _refresh();
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+        duration: Duration(seconds: 15),
+        content: Text('Alerte non envoyée. Appelle les autres joueurs, ou le 112 en cas d’urgence.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _distressBusy = false);
+    }
   }
 
   void _stopTracking() {
@@ -252,6 +305,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _tick?.cancel();
     _heartbeat?.cancel();
     _gameSub?.cancel();
+    _alertSub?.cancel();
     super.dispose();
   }
 
@@ -283,7 +337,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: r?.phase == 'over'
+        body: r?.phase == 'over' && r!.result?.cause == 'distress'
+            ? DistressPanel(
+                alerts: _alerts,
+                myUid: widget.service.currentUid,
+                me: _me,
+                meColor: AppColors.role(isFugitive: widget.isFugitive),
+                error: _error,
+                busy: _distressBusy,
+                // Un second joueur peut avoir besoin d'aide après la première alerte.
+                onDistress: _alerts.any((a) => a.uid == widget.service.currentUid) ? null : _distress,
+                onExit: () {
+                  widget.service.session.clearGame();
+                  Navigator.of(context).maybePop();
+                },
+              )
+            : r?.phase == 'over'
             ? GameOverPanel(
                 isFugitive: widget.isFugitive,
                 result: r!.result ?? GameResult.timeUp,
@@ -303,6 +372,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     // Sur la carte pour ne pas prendre de hauteur ; masqué pendant qu'il faut répondre à une capture.
                     if (r != null && !(widget.isFugitive && _pendingCapture != null))
                       Positioned(top: 8, right: 8, child: _quitButton()),
+                    // Toujours accessible, même sans réponse du serveur.
+                    Positioned(top: 8, left: 8, child: DistressButton(busy: _distressBusy, onTrigger: _distress)),
                   ]),
                 ),
                 if (r != null) _captureBar(),

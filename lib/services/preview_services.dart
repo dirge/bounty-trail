@@ -157,6 +157,22 @@ class PreviewGameService extends GameService {
     _result = const GameResult(cause: 'abandon', winner: 'hunters', prize: 'hunters');
   }
 
+  final _alerts = <DistressAlert>[];
+
+  @override
+  Future<void> registerForAlerts(String code) async {}
+
+  @override
+  Future<void> distress(String code) async {
+    _alerts.add(DistressAlert(uid: _myUid, name: _players[0].name, at: DateTime.now(), lat: _center.$1, lng: _center.$2, positionAt: DateTime.now()));
+    _phase = 'over';
+    _result = const GameResult(cause: 'distress', winner: 'none', prize: 'none');
+    _changes.add(null);
+  }
+
+  @override
+  Stream<List<DistressAlert>> watchAlerts(String code) => _live(() => List.of(_alerts));
+
   @override
   Future<void> sendPosition(String code, double lat, double lng, double accuracy, {int? battery}) async {}
 

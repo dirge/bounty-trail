@@ -13,7 +13,7 @@ Les règles complètes (v0.4, brouillon) sont dans [`docs/regles-du-jeu.docx`](d
 
 La position continue d'être envoyée en arrière-plan, grâce à un service de premier plan Android.
 
-**Pas encore implémenté :** capture, sortie de zone, détresse, indices, leurres, build signé pour Google Play.
+**Pas encore implémenté :** capture, sortie de zone, indices, leurres, build signé pour Google Play.
 
 ## Structure
 
