@@ -4,6 +4,8 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
+const distress = require('./distress');
 const schedule = require('./schedule');
 const { notReady } = require('./players');
 const { outcomeFor } = require('./outcome');
@@ -347,3 +349,50 @@ exports.abandon = onCall(opts, async (request) => {
   });
   return { result: publicResult(result) };
 });
+
+// Bouton d'alerte (règles v0.6 §11) : la partie s'arrête pour tous et la position du joueur en
+// difficulté est partagée avec les autres. Aucun préalable (ni capture ni signal à trancher) :
+// la sécurité passe avant le jeu. Seul cas où une position exacte sort du serveur ; elle est
+// écrite dans games/{code}/alerts/{uid}, lisible par les seuls joueurs de la partie.
+exports.distress = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const nowMs = Date.now();
+  const name = await db.runTransaction(async (tx) => {
+    const alertRef = ref.collection('alerts').doc(uid);
+    const [gameSnap, meSnap, posSnap, alertSnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(ref.collection('players').doc(uid)),
+      tx.get(ref.collection('positions').doc(uid)),
+      tx.get(alertRef),
+    ]);
+    if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
+    const game = gameSnap.data();
+    if (!distress.canRaise(game)) throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    if (alertSnap.exists) return null; // nouvel essai d'une alerte déjà enregistrée
+    tx.set(alertRef, distress.alertFor(meSnap.data().name, positionOf(posSnap), nowMs));
+    if (game.status === 'running') finish(tx, ref, 'distress', { endedAtMs: nowMs, prizePct: 100 });
+    return meSnap.data().name || '?';
+  });
+  // L'alerte est enregistrée : une notification ratée ne doit pas la faire échouer.
+  if (name !== null) {
+    try {
+      await notifyDistress(ref, uid, name);
+    } catch (e) {
+      console.error('Notification d’alerte non envoyée', e);
+    }
+  }
+  return { ok: true };
+});
+
+async function notifyDistress(ref, senderUid, name) {
+  const [players, tokens] = await Promise.all([ref.collection('players').get(), ref.collection('tokens').get()]);
+  const list = distress.recipients(
+    Object.fromEntries(tokens.docs.map((d) => [d.id, d.data().token])),
+    players.docs.map((d) => d.id),
+    senderUid,
+  );
+  if (!list.length) return;
+  const res = await getMessaging().sendEachForMulticast(distress.messageFor(name, ref.id, list));
+  if (res.failureCount) console.error('Notifications d’alerte en échec', res.responses.filter((r) => !r.success).map((r) => r.error.code));
+}

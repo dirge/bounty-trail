@@ -9,7 +9,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 
 ## Pile et structure
 - `lib/` : app Flutter. `screens/` (accueil, salle d'attente, partie), `services/` (`game_service.dart` = Firebase, `location_service.dart` = GPS, `preview_services.dart` = faux services), `widgets/` (`hunt_map.dart`, `game_panels.dart`, `background_setup.dart`), `theme.dart` (couleurs, polices Barlow).
-- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame`, `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime), `abandon` (abandon du fugitif, règles dans `abandon.js`), `requestCapture` et `answerCapture` (règles `capture.js` : distance de 15 m vérifiée par le serveur, fenêtre de 10 s ; sans réponse du fugitif la capture est validée, il peut la contester et le chasseur patiente alors 30 s ; une demande restée sans réponse est tranchée au prochain `getReveal`) ; `signal.js` porte la perte de signal (§9 : coupure comptée depuis la dernière position reçue, au-delà de 90 s ; 2 min tolérées à chaque coupure puis -10 % de prime par minute ; 5 min cumulées = disqualification, ou partie annulée si batterie sous 5 %) ; le déclencheur `trackSignal` enregistre les coupures dans `games/{code}.signal.gaps` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
+- `functions/` : Cloud Functions Node 22, région `europe-west1`. `index.js` expose `startGame`, `getReveal` (qui enregistre aussi la fin de partie : `status: 'over'` et `result`, voir `outcome.js` pour les causes, le vainqueur et la prime), `abandon` (abandon du fugitif, règles dans `abandon.js`), `distress` (bouton d'alerte §11, `distress.js` : arrête la partie sans vainqueur, écrit la position du joueur dans `games/{code}/alerts/{uid}`, seul cas où une position exacte est partagée, et notifie les autres par Firebase Cloud Messaging), `requestCapture` et `answerCapture` (règles `capture.js` : distance de 15 m vérifiée par le serveur, fenêtre de 10 s ; sans réponse du fugitif la capture est validée, il peut la contester et le chasseur patiente alors 30 s ; une demande restée sans réponse est tranchée au prochain `getReveal`) ; `signal.js` porte la perte de signal (§9 : coupure comptée depuis la dernière position reçue, au-delà de 90 s ; 2 min tolérées à chaque coupure puis -10 % de prime par minute ; 5 min cumulées = disqualification, ou partie annulée si batterie sous 5 %) ; le déclencheur `trackSignal` enregistre les coupures dans `games/{code}.signal.gaps` ; `schedule.js` calcule le calendrier des apparitions (bornes : `huntMin` 20–240, `revealEveryMin` 5–30, à garder identiques dans `firestore.rules`).
 - `firestore.rules`, `firebase.json` : règles et config de déploiement.
 - Firebase : projet « bounty-trail », Auth anonyme, Firestore. `android/app/google-services.json` est commité volontairement (dépôt privé).
 - appId Android : `app.bountytrail.bounty_trail`.
@@ -34,12 +34,12 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
 
 ## Reste à faire
-Test écran verrouillé avant de fusionner la perte de signal (un fugitif honnête serait disqualifié) ; détresse, sortie de zone, indices, leurres, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+Test écran verrouillé avant de fusionner la perte de signal (un fugitif honnête serait disqualifié) ; test sur téléphones de l'alerte de détresse et de sa notification ; sortie de zone, indices, leurres, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
 
 ## Interface
 - Maquette de l'écran de partie (Claude Design, privée, compte de Simon) : https://claude.ai/artifact/MdXLXCyTmo9KkpdDrBgCFr. Le code fait foi pour ce qui est déjà implémenté.
 - Style sombre et tendu : ambre = chasseur, bleu clair = fugitif, rouge réservé au cercle et au danger. Utiliser `AppColors` et `displayStyle` (`lib/theme.dart`), pas de couleurs en dur.
-- Ne pas afficher de bouton pour une fonction qui n'existe pas encore (surtout l'alerte de détresse).
+- Ne pas afficher de bouton pour une fonction qui n'existe pas encore.
 
 ## Conventions
 - Ne jamais committer de clés de signature (`*.jks`, `key.properties`) ni de secrets Firebase privés (clés `*-adminsdk-*.json`) ; voir `.gitignore`.

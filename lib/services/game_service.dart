@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../game_result.dart';
 import '../profile.dart';
@@ -112,6 +113,30 @@ class Reveal {
       huntEndsAt: _ms(m['huntEndsAt']),
       reason: m['reason'] as String?,
       serverNow: _ms(m['now']),
+    );
+  }
+}
+
+/// Alerte d'un joueur en difficulté (règles v0.6 §11), écrite par le serveur.
+class DistressAlert {
+  const DistressAlert({required this.uid, required this.name, required this.at, this.lat, this.lng, this.positionAt});
+
+  final String uid;
+  final String name;
+  final DateTime at;
+  final double? lat; // null : aucune position reçue avant l'alerte
+  final double? lng;
+  final DateTime? positionAt;
+
+  factory DistressAlert.fromMap(String uid, Map<String, dynamic> m) {
+    DateTime? ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
+    return DistressAlert(
+      uid: uid,
+      name: (m['name'] as String?) ?? '?',
+      at: ms(m['atMs'])!,
+      lat: (m['lat'] as num?)?.toDouble(),
+      lng: (m['lng'] as num?)?.toDouble(),
+      positionAt: ms(m['positionAtMs']),
     );
   }
 }
@@ -323,6 +348,29 @@ class GameService {
       throw GameException(_functionError(e, 'Abandon impossible.'));
     }
   }
+
+  /// Enregistre le jeton de notification de ce téléphone, pour recevoir les alertes.
+  Future<void> registerForAlerts(String code) async {
+    final uid = await ensureSignedIn();
+    // Déprécié au profit de l'inscription par identifiant d'installation, qui demanderait
+    // aussi de changer l'envoi côté serveur : le jeton reste pris en charge.
+    // ignore: deprecated_member_use
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token != null) await _game(code).collection('tokens').doc(uid).set({'token': token});
+  }
+
+  /// Bouton d'alerte : arrête la partie et partage ma position avec les autres joueurs.
+  Future<void> distress(String code) async {
+    try {
+      await _functions.httpsCallable('distress').call({'code': code});
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Alerte non envoyée.'));
+    }
+  }
+
+  /// Les alertes de la partie, les plus anciennes d'abord.
+  Stream<List<DistressAlert>> watchAlerts(String code) => _game(code).collection('alerts').snapshots().map(
+      (s) => s.docs.map((d) => DistressAlert.fromMap(d.id, d.data())).toList()..sort((a, b) => a.at.compareTo(b.at)));
 
   /// Envoie ma position. Personne ne peut la relire côté client (voir firestore.rules).
   Future<void> sendPosition(String code, double lat, double lng, double accuracy, {int? battery}) async {

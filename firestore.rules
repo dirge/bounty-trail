@@ -64,6 +64,22 @@ service cloud.firestore {
         allow delete: if signedIn() && uid == request.auth.uid;
       }
 
+      // Jeton de notification de chaque joueur : il n'écrit que le sien, personne ne le lit.
+      match /tokens/{uid} {
+        allow read: if false;
+        allow create, update: if signedIn() && uid == request.auth.uid
+          && isMember(code)
+          && request.resource.data.keys().hasOnly(['token'])
+          && request.resource.data.token is string && request.resource.data.token.size() < 4096;
+      }
+
+      // Bouton d'alerte : position d'un joueur en difficulté, écrite par le serveur et
+      // lisible par les seuls joueurs de la partie (règles du jeu §11).
+      match /alerts/{uid} {
+        allow read: if signedIn() && isMember(code);
+        allow write: if false;
+      }
+
       // Positions GPS (fugitif ET chasseurs) : chacun écrit la sienne pendant la
       // partie, personne ne les lit côté client. Seules les Cloud Functions
       // (Admin SDK) y accèdent : le cercle du fugitif sort par getReveal, et

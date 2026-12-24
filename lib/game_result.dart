@@ -3,7 +3,7 @@
 class GameResult {
   const GameResult({required this.cause, required this.winner, required this.prize, this.capturerUid, this.prizePct = 100});
 
-  /// time | capture | abandon | forbidden-zone | out-of-zone | signal-fault | signal-breakdown
+  /// time | capture | abandon | forbidden-zone | out-of-zone | signal-fault | signal-breakdown | distress
   final String cause;
   final String winner; // fugitive | hunters | none (partie annulée)
   final String prize; // fugitive | capturer | hunters (parts égales) | none
@@ -32,6 +32,7 @@ class GameResult {
 
   /// Grand titre : ce qui a mis fin à la partie.
   String get headline => switch (cause) {
+        'distress' => 'Alerte',
         'time' => 'Temps écoulé',
         'capture' => 'Capturé',
         'abandon' => 'Abandon',
@@ -45,6 +46,8 @@ class GameResult {
   String message({required bool isFugitive, String? myUid}) {
     final mine = capturerUid != null && capturerUid == myUid;
     switch (cause) {
+      case 'distress':
+        return 'Un joueur a déclenché l’alerte. La partie est annulée.';
       case 'time':
         final share = prizePct < 100 ? 'la prime restante' : 'toute la prime';
         return isFugitive
