@@ -150,6 +150,24 @@ void main() {
     await close(tester);
   });
 
+  testWidgets("sur un écran de téléphone, les adresses trouvées sont visibles", (tester) async {
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _Service();
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: _Location()));
+    service.games.add(game('lobby', zone: null));
+    await tester.pump();
+    await tester.pump();
+    // Le champ est amené tout en bas de l'écran, comme quand on vient d'y arriver.
+    expect(tester.getBottomLeft(find.byType(TextField)).dy, inInclusiveRange(540, 600)); // tout en bas
+    await tester.enterText(find.byType(TextField), 'place de la mairie');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.widgetWithText(ListTile, 'Place de la Mairie, Rennes').hitTestable(), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets("un invité voit la zone sans pouvoir la changer", (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;

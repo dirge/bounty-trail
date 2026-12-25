@@ -42,6 +42,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   LatLng? _me; // relevée une fois, pour me situer par rapport à la zone
   bool _locating = false;
   final _address = TextEditingController();
+  final _resultsKey = GlobalKey();
   bool _searching = false;
   List<AddressMatch> _matches = const []; // adresses proposées à l'organisateur
   String? _addressError;
@@ -141,6 +142,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   Future<void> _search() async {
     final query = _address.text.trim();
     if (_searching || query.isEmpty) return;
+    FocusScope.of(context).unfocus(); // le clavier cacherait les résultats
     setState(() {
       _searching = true;
       _matches = const [];
@@ -156,8 +158,21 @@ class _LobbyScreenState extends State<LobbyScreen> {
     } catch (_) {
       if (mounted) setState(() => _addressError = 'Recherche impossible, vérifie ta connexion.');
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted) {
+        setState(() => _searching = false);
+        _showResults();
+      }
     }
+  }
+
+  /// Le champ est souvent en bas de l'écran : on fait défiler jusqu'aux résultats.
+  void _showResults() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final results = _resultsKey.currentContext;
+      if (!mounted || results == null) return;
+      Scrollable.ensureVisible(results,
+          duration: const Duration(milliseconds: 250), alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
   }
 
   Future<void> _pick(AddressMatch match, GameZone? current) async {
@@ -199,28 +214,32 @@ class _LobbyScreenState extends State<LobbyScreen> {
               if (mounted) setState(() => _draggedRadius = null);
             },
           ),
-        TextField(
-          controller: _address,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _search(),
-          decoration: InputDecoration(
-            labelText: 'Adresse du centre',
-            border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              tooltip: 'Chercher',
-              icon: const Icon(Icons.search),
-              onPressed: _searching ? null : _search,
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            controller: _address,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              labelText: 'Adresse du centre',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Chercher',
+                icon: const Icon(Icons.search),
+                onPressed: _searching ? null : _search,
+              ),
             ),
           ),
-        ),
-        if (_searching) const LinearProgressIndicator(),
-        if (_addressError != null)
-          Text(_addressError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
-        for (final m in _matches)
-          ListTile(leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
-        if (_matches.isNotEmpty)
-          const Text('Adresses © contributeurs OpenStreetMap',
-              style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.right),
+          Column(key: _resultsKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_searching) const LinearProgressIndicator(),
+            if (_addressError != null)
+              Text(_addressError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
+            for (final m in _matches)
+              ListTile(leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
+            if (_matches.isNotEmpty)
+              const Text('Adresses © contributeurs OpenStreetMap',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.right),
+          ]),
+        ]),
       ],
       const SizedBox(height: 16),
     ];
