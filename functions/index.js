@@ -12,6 +12,7 @@ const { outcomeFor } = require('./outcome');
 const capture = require('./capture');
 const { atAbandon } = require('./abandon');
 const signal = require('./signal');
+const { validateZone } = require('./zone');
 
 initializeApp();
 const db = getFirestore();
@@ -105,7 +106,7 @@ function publicResult(r) {
   };
 }
 
-// L'organisateur lance la partie : le fugitif doit être choisi, 2 joueurs minimum,
+// L'organisateur lance la partie : zone définie, fugitif choisi, 2 joueurs minimum,
 // et chaque téléphone doit avoir confirmé que sa localisation est active.
 exports.startGame = onCall(opts, async (request) => {
   const uid = requireAuth(request);
@@ -121,6 +122,8 @@ exports.startGame = onCall(opts, async (request) => {
       revealEveryMin: game.revealEveryMin === undefined ? schedule.DEFAULTS.revealEveryMin : game.revealEveryMin,
     });
     if (cfgErr) throw new HttpsError('failed-precondition', cfgErr);
+    const zoneErr = validateZone(game.zone);
+    if (zoneErr) throw new HttpsError('failed-precondition', zoneErr);
     if (!game.fugitiveUid) throw new HttpsError('failed-precondition', 'Choisis un fugitif.');
     const players = await tx.get(ref.collection('players'));
     if (players.size < 2) throw new HttpsError('failed-precondition', 'Il faut au moins 2 joueurs.');

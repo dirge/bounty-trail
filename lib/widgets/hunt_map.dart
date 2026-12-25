@@ -6,17 +6,19 @@ import '../services/game_service.dart';
 import '../theme.dart';
 
 /// Carte OpenStreetMap : ma propre position (point de la couleur du rôle) et, pendant une
-/// apparition, le cercle du fugitif. On n'affiche jamais d'autre joueur.
+/// apparition, le cercle du fugitif. La zone de jeu est un simple contour. On n'affiche jamais d'autre joueur.
 class HuntMap extends StatefulWidget {
   /// Remplace les tuiles OpenStreetMap par un fond neutre. Réservé aux tests de captures
   /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
   static bool neutralBackground = false;
 
-  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const []});
+  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const [], this.zone, this.overview = false});
 
   final LatLng? me;
   final Circle? circle;
   final Color meColor;
+  final GameZone? zone;
+  final bool overview; // salle d'attente : carte fixe, cadrée sur toute la zone
   final List<LatLng> alerts; // joueurs en difficulté (bouton d'alerte)
 
   @override
@@ -31,6 +33,14 @@ class _HuntMapState extends State<HuntMap> {
   void didUpdateWidget(HuntMap old) {
     super.didUpdateWidget(old);
     if (!_ready) return;
+    final z = widget.zone;
+    if (widget.overview) {
+      final o = old.zone;
+      if (z != null && (o == null || o.lat != z.lat || o.lng != z.lng || o.radiusM != z.radiusM)) {
+        _controller.fitCamera(_zoneFit(z));
+      }
+      return;
+    }
     final c = widget.circle;
     if (c != null && old.circle == null) {
       // Le cercle vient d'apparaître : on cadre dessus (et sur moi s'il est là).
@@ -43,6 +53,16 @@ class _HuntMapState extends State<HuntMap> {
     } else if (c == null && old.me == null && widget.me != null && widget.alerts.isEmpty) {
       _controller.move(widget.me!, 16);
     }
+  }
+
+  CameraFit _zoneFit(GameZone z) {
+    const dist = Distance();
+    final center = LatLng(z.lat, z.lng);
+    return CameraFit.coordinates(
+      coordinates: [for (final bearing in [0, 90, 180, 270]) dist.offset(center, z.radiusM, bearing)],
+      padding: const EdgeInsets.all(16),
+      maxZoom: 18,
+    );
   }
 
   void _fit(Circle c) {
@@ -63,11 +83,15 @@ class _HuntMapState extends State<HuntMap> {
     final c = widget.circle;
     final me = widget.me;
     final alert = widget.alerts.firstOrNull;
+    final z = widget.zone;
     final start = alert ?? (c != null ? LatLng(c.lat, c.lng) : (me ?? const LatLng(46.6, 2.5)));
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
         backgroundColor: const Color(0xFF2A2F31),
+        // Carte fixe dans la salle d'attente : elle ne doit pas capter le défilement de la page.
+        interactionOptions: InteractionOptions(flags: widget.overview ? InteractiveFlag.none : InteractiveFlag.all),
+        initialCameraFit: widget.overview && z != null ? _zoneFit(z) : null,
         initialCenter: start,
         initialZoom: c != null || me != null || alert != null ? 16 : 5,
         onMapReady: () {
@@ -87,6 +111,17 @@ class _HuntMapState extends State<HuntMap> {
               userAgentPackageName: 'app.bountytrail.bounty_trail',
             ),
           ),
+        if (z != null)
+          CircleLayer(circles: [
+            CircleMarker(
+              point: LatLng(z.lat, z.lng),
+              radius: z.radiusM,
+              useRadiusInMeter: true,
+              color: Colors.transparent,
+              borderColor: AppColors.ink,
+              borderStrokeWidth: 2,
+            ),
+          ]),
         if (c != null)
           CircleLayer(circles: [
             CircleMarker(

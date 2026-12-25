@@ -54,6 +54,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   String? _error;
   DateTime? _warnedFor; // apparition pour laquelle le fugitif a déjà été prévenu
   StreamSubscription<Game?>? _gameSub;
+  GameZone? _zone;
   CaptureRequest? _capture; // dernière demande de capture écrite par le serveur
   DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
   bool _captureBusy = false;
@@ -75,7 +76,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       final c = g?.capture;
       if (c != null && c.pending && widget.isFugitive && _capture?.expiresAt != c.expiresAt) widget.vibration.warning();
-      setState(() => _capture = c);
+      setState(() {
+        _capture = c;
+        _zone = g?.zone;
+      });
       // Partie arrêtée (alerte, abandon…) : on n'attend pas le prochain sondage.
       if (g?.status == 'over' && !_overSeen) {
         _overSeen = true;
@@ -366,6 +370,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   child: Stack(fit: StackFit.expand, children: [
                     HuntMap(
                       me: _me,
+                      zone: _zone,
                       circle: widget.isFugitive ? null : (_revealing ? r?.circle : r?.lastKnown),
                       meColor: AppColors.role(isFugitive: widget.isFugitive),
                     ),

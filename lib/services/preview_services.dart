@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../game_result.dart';
 import '../profile.dart';
+import 'address_service.dart';
 import 'game_service.dart';
 import 'location_service.dart';
 import 'session_store.dart';
@@ -19,6 +20,7 @@ class PreviewGameService extends GameService {
   String _code = 'DEMO';
   String _status = 'lobby';
   String? _fugitive;
+  GameZone? _zone;
   String _phase = 'hunt';
   GameResult? _result;
   CaptureRequest? _capture;
@@ -32,6 +34,9 @@ class PreviewGameService extends GameService {
 
   @override
   LocationService? get locationOverride => PreviewLocationService();
+
+  @override
+  AddressService get addresses => PreviewAddressService();
 
   @override
   final SessionStore session = MemorySessionStore();
@@ -55,6 +60,7 @@ class PreviewGameService extends GameService {
     _players[0] = _me(profile);
     _status = 'lobby';
     _fugitive = null;
+    _zone = null;
     return _code;
   }
 
@@ -65,7 +71,7 @@ class PreviewGameService extends GameService {
     _status = 'lobby';
   }
 
-  Game _game() => Game(code: _code, hostUid: _myUid, fugitiveUid: _fugitive, status: _status, capture: _capture);
+  Game _game() => Game(code: _code, hostUid: _myUid, fugitiveUid: _fugitive, status: _status, capture: _capture, zone: _zone);
 
   Stream<T> _live<T>(T Function() read) async* {
     yield read();
@@ -83,6 +89,12 @@ class PreviewGameService extends GameService {
   @override
   Future<void> setFugitive(String code, String? uid) async {
     _fugitive = uid;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> setZone(String code, GameZone zone) async {
+    _zone = zone;
     _changes.add(null);
   }
 
@@ -182,6 +194,12 @@ class PreviewGameService extends GameService {
   }
 }
 
+class PreviewAddressService extends AddressService {
+  @override
+  Future<List<AddressMatch>> search(String query) async =>
+      [AddressMatch(label: 'Hôtel de Ville, Paris', lat: _center.$1, lng: _center.$2)];
+}
+
 class PreviewLocationService extends LocationService {
   @override
   Future<LocationAccess> ensureAccess() async => LocationAccess.granted;
@@ -194,7 +212,12 @@ class PreviewLocationService extends LocationService {
       const BackgroundStatus(always: true, notifications: true, batteryUnrestricted: true);
 
   @override
-  Stream<Position> positions({Duration every = const Duration(seconds: 10)}) => Stream.value(Position(
+  Future<Position> current() async => _position();
+
+  @override
+  Stream<Position> positions({Duration every = const Duration(seconds: 10)}) => Stream.value(_position());
+
+  Position _position() => Position(
         latitude: _center.$1,
         longitude: _center.$2,
         timestamp: DateTime.now(),
@@ -205,5 +228,5 @@ class PreviewLocationService extends LocationService {
         headingAccuracy: 0,
         speed: 0,
         speedAccuracy: 0,
-      ));
+      );
 }

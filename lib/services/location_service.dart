@@ -76,6 +76,11 @@ class LocationService {
 
   Future<bool> requestBatteryExemption() async => (await Permission.ignoreBatteryOptimizations.request()).isGranted;
 
+  /// Ma position, une seule fois (salle d'attente), sans lancer le suivi en arrière-plan.
+  Future<Position> current() => Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)),
+      );
+
   /// Positions du GPS, environ une toutes les [every]. Sur Android, même immobile : c'est le système
   /// qui réveille l'appli, plus fiable écran verrouillé que nos propres minuteries.
   /// Sur Android, un service de premier plan (notification « Partie en cours ») garde le suivi

@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../profile.dart';
+import '../services/address_service.dart';
 import '../services/device_service.dart';
 import '../services/game_service.dart';
 import '../services/location_service.dart';
 import '../theme.dart';
 import '../widgets/background_setup.dart';
+import '../widgets/hunt_map.dart';
 import 'game_screen.dart';
 
 /// Salle d'attente, puis partie en cours. C'est ici qu'on vérifie le GPS et les réglages
@@ -36,6 +40,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
   String? _gpsError;
   bool _checking = false;
   bool _starting = false;
+  LatLng? _me; // relevée une fois, pour me situer par rapport à la zone
+  bool _locating = false;
+  final _address = TextEditingController();
+  final _searchKey = GlobalKey(); // champ et suggestions
+  Timer? _typing; // attend une pause dans la frappe
+  int _searchId = 0; // une réponse dépassée par la suite de la frappe est ignorée
+  bool _searching = false;
+  List<AddressMatch> _matches = const []; // adresses proposées à l'organisateur
+  String? _addressError;
+  double? _draggedRadius; // curseur en cours de réglage
   Timer? _timer;
 
   @override
@@ -51,6 +65,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _typing?.cancel();
+    _address.dispose();
     super.dispose();
   }
 
@@ -90,6 +106,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         });
       }
       final ready = access == LocationAccess.granted;
+      if (ready && _me == null) unawaited(_locate());
       if (ready != _sentReady) {
         await widget.service.setGpsReady(widget.code, ready);
         _sentReady = ready;
@@ -100,6 +117,161 @@ class _LobbyScreenState extends State<LobbyScreen> {
     } finally {
       _checking = false;
     }
+  }
+
+  Future<LatLng?> _locate() async {
+    if (_locating) return _me;
+    _locating = true;
+    try {
+      final p = await _location.current();
+      if (mounted) setState(() => _me = LatLng(p.latitude, p.longitude));
+    } catch (_) {
+      // Pas de position pour l'instant : la carte s'affiche sans moi.
+    } finally {
+      _locating = false;
+    }
+    return _me;
+  }
+
+  Future<void> _saveZone(GameZone zone) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.service.setZone(widget.code, zone);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("La zone n'a pas pu être enregistrée, réessaie.")));
+    }
+  }
+
+  void _onTyped(String text) {
+    _typing?.cancel();
+    _searchId++; // ce qui est affiché ou en route ne correspond plus à la saisie
+    final enough = text.trim().length >= AddressService.minLength;
+    if (!enough || _addressError != null) {
+      setState(() {
+        if (!enough) {
+          _matches = const [];
+          _searching = false;
+        }
+        _addressError = null;
+      });
+    }
+    if (enough) _typing = Timer(const Duration(milliseconds: 500), _search);
+  }
+
+  /// Propose des adresses pour la saisie ; l'organisateur en choisit une.
+  Future<void> _search() async {
+    _typing?.cancel();
+    final query = _address.text.trim();
+    if (query.length < AddressService.minLength) return;
+    final id = ++_searchId;
+    setState(() {
+      _searching = true;
+      _addressError = null;
+    });
+    var matches = const <AddressMatch>[];
+    String? error;
+    try {
+      matches = await widget.service.addresses.search(query);
+      if (matches.isEmpty) error = 'Adresse introuvable. Ajoute la ville ou le code postal.';
+    } on TimeoutException {
+      error = 'Recherche impossible : le service ne répond pas.';
+    } on http.ClientException catch (e) {
+      error = 'Recherche impossible : ${e.message}';
+    } catch (e) {
+      error = 'Recherche impossible : $e';
+    }
+    if (!mounted || id != _searchId) return;
+    setState(() {
+      _searching = false;
+      _matches = matches;
+      _addressError = error;
+    });
+    _showResults();
+  }
+
+  /// Remonte le champ en haut de l'écran pour que les suggestions restent au-dessus du clavier.
+  void _showResults() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _searchKey.currentContext;
+      if (!mounted || field == null) return;
+      Scrollable.ensureVisible(field, duration: const Duration(milliseconds: 250));
+    });
+  }
+
+  Future<void> _pick(AddressMatch match, GameZone? current) async {
+    FocusScope.of(context).unfocus();
+    _typing?.cancel();
+    _searchId++;
+    setState(() {
+      _matches = const [];
+      _searching = false;
+    });
+    _address.text = match.label;
+    await _saveZone(GameZone(lat: match.lat, lng: match.lng, radiusM: current?.radiusM ?? defaultZoneRadiusM.toDouble()));
+  }
+
+  List<Widget> _zoneSection(GameZone? zone, {required bool isHost}) {
+    final radius = _draggedRadius ?? zone?.radiusM ?? defaultZoneRadiusM.toDouble();
+    final shown = zone == null ? null : GameZone(lat: zone.lat, lng: zone.lng, radiusM: radius);
+    return [
+      Text(
+        shown == null
+            ? (isHost ? 'Zone de jeu : saisis l\'adresse de son centre.' : "L'organisateur n'a pas encore défini la zone de jeu.")
+            : 'Zone de jeu : ${radius.round()} m de rayon',
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 8),
+      if (shown != null) ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(height: 220, child: HuntMap(zone: shown, me: _me, overview: true)),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (isHost) ...[
+        if (zone != null)
+          Slider(
+            value: radius,
+            min: zoneRadiusRange.$1.toDouble(),
+            max: zoneRadiusRange.$2.toDouble(),
+            divisions: (zoneRadiusRange.$2 - zoneRadiusRange.$1) ~/ 50,
+            label: '${radius.round()} m',
+            onChanged: (v) => setState(() => _draggedRadius = v),
+            onChangeEnd: (v) async {
+              await _saveZone(GameZone(lat: zone.lat, lng: zone.lng, radiusM: v));
+              if (mounted) setState(() => _draggedRadius = null);
+            },
+          ),
+        Column(key: _searchKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            controller: _address,
+            textInputAction: TextInputAction.search,
+            onChanged: _onTyped,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              labelText: 'Adresse du centre',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Chercher',
+                icon: const Icon(Icons.search),
+                onPressed: _search,
+              ),
+            ),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_searching) const LinearProgressIndicator(),
+            if (_addressError != null)
+              Text(_addressError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
+            for (final m in _matches)
+              ListTile(dense: true, leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
+            if (_matches.isNotEmpty)
+              const Text('Adresses © contributeurs OpenStreetMap',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.right),
+          ]),
+        ]),
+      ],
+      const SizedBox(height: 16),
+    ];
   }
 
   Future<void> _start() async {
@@ -196,6 +368,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
               ),
             const SizedBox(height: 16),
             ..._myPhone(),
+            ..._zoneSection(game.zone, isHost: isHost),
             if (isHost) ...[
               if (waiting.isNotEmpty)
                 Padding(
@@ -203,7 +376,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   child: Text('En attente du GPS de : ${waiting.join(', ')}', textAlign: TextAlign.center),
                 ),
               FilledButton(
-                onPressed: !_starting && game.fugitiveUid != null && players.length >= 2 && waiting.isEmpty ? _start : null,
+                onPressed: !_starting && game.zone != null && game.fugitiveUid != null && players.length >= 2 && waiting.isEmpty ? _start : null,
                 child: const Text('Lancer la partie'),
               ),
               const SizedBox(height: 12),
