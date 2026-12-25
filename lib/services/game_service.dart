@@ -93,10 +93,57 @@ class Circle {
       );
 }
 
+/// Indices achetables (règles v0.7 §6), mêmes identifiants que functions/clues.js.
+enum ClueType { direction, hotZone, close }
+
+/// Indice acheté par ce chasseur, calculé par le serveur.
+class Clue {
+  const Clue({required this.type, required this.at, this.direction, this.half, this.circle, this.expiresAt});
+
+  final ClueType type;
+  final DateTime at;
+  final String? direction; // « nord-est »… ou « immobile »
+  final String? half; // zone chaude : nord | sud | est | ouest
+  final Circle? circle;
+  final DateTime? expiresAt; // cercle serré : visible 10 secondes
+
+  static Clue fromMap(Map<Object?, Object?> m) => Clue(
+        type: ClueType.values.byName(m['type'] as String),
+        at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()),
+        direction: m['direction'] as String?,
+        half: m['half'] as String?,
+        circle: m['circle'] == null ? null : Circle.fromMap(m['circle'] as Map<Object?, Object?>),
+        expiresAt: m['expiresAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch((m['expiresAt'] as num).toInt()),
+      );
+}
+
+/// Points d'un chasseur, prix du moment et indices achetés.
+class ClueShop {
+  const ClueShop({required this.points, required this.costs, required this.readyAt, this.clues = const []});
+
+  final int points;
+  final Map<ClueType, int> costs;
+  final Map<ClueType, DateTime> readyAt; // fin du délai avant un nouvel achat
+  final List<Clue> clues; // le dernier de chaque type, du plus ancien au plus récent
+
+  static ClueShop fromMap(Map<Object?, Object?> m) {
+    final offers = m['offers'] as Map<Object?, Object?>;
+    Map<Object?, Object?> offer(ClueType t) => offers[t.name] as Map<Object?, Object?>;
+    return ClueShop(
+      points: (m['points'] as num).toInt(),
+      costs: {for (final t in ClueType.values) t: (offer(t)['cost'] as num).toInt()},
+      readyAt: {
+        for (final t in ClueType.values) t: DateTime.fromMillisecondsSinceEpoch((offer(t)['readyAt'] as num).toInt()),
+      },
+      clues: [for (final c in m['clues'] as List<Object?>) Clue.fromMap(c as Map<Object?, Object?>)],
+    );
+  }
+}
+
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle, this.shop, this.cluesBought = 0});
 
   final String phase; // hunt | over
   final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
@@ -118,6 +165,8 @@ class Reveal {
   final DateTime? outOfZoneSince; // début de la sortie en cours
   final int outOfZoneMs; // cumul sur la partie (fugitif seulement)
   final Circle? zoneCircle; // affiché en continu chez les chasseurs
+  final ClueShop? shop; // chasseurs ; null = serveur pas à jour
+  final int cluesBought; // fugitif : nombre d'indices achetés contre lui
 
   static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
 
@@ -140,6 +189,8 @@ class Reveal {
       outOfZoneSince: _ms(m['outOfZoneSince']),
       outOfZoneMs: (m['outOfZoneMs'] as num?)?.toInt() ?? 0,
       zoneCircle: out == null ? null : Circle.fromMap(out),
+      shop: m['shop'] == null ? null : ClueShop.fromMap(m['shop'] as Map<Object?, Object?>),
+      cluesBought: (m['cluesBought'] as num?)?.toInt() ?? 0,
       nextRevealAt: _ms(m['nextRevealAt']),
       revealEndsAt: _ms(m['revealEndsAt']),
       huntEndsAt: _ms(m['huntEndsAt']),
@@ -378,6 +429,17 @@ class GameService {
       await _functions.httpsCallable('answerCapture').call({'code': code, 'accept': accept});
     } on FirebaseFunctionsException catch (e) {
       throw GameException(_functionError(e, 'Réponse impossible.'));
+    }
+  }
+
+  /// Achat d'un indice. Renvoie les points restants et les indices ; lève une [GameException]
+  /// avec la raison du refus.
+  Future<ClueShop> buyClue(String code, ClueType type) async {
+    try {
+      final res = await _functions.httpsCallable('buyClue').call({'code': code, 'type': type.name});
+      return ClueShop.fromMap(res.data as Map<Object?, Object?>);
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Achat impossible.'));
     }
   }
 

@@ -121,6 +121,33 @@ class PreviewGameService extends GameService {
     _changes.add(null);
   }
 
+  final _bought = <ClueType, Clue>{};
+  int _spent = 0;
+
+  ClueShop _shop() => ClueShop(
+        points: 90 - _spent,
+        costs: const {ClueType.direction: 15, ClueType.hotZone: 25, ClueType.close: 40},
+        readyAt: {for (final t in ClueType.values) t: DateTime(0)},
+        clues: _bought.values.where((c) => c.expiresAt == null || c.expiresAt!.isAfter(DateTime.now())).toList(),
+      );
+
+  @override
+  Future<ClueShop> buyClue(String code, ClueType type) async {
+    final now = DateTime.now();
+    final circle = Circle(lat: _center.$1 + 0.002, lng: _center.$2 + 0.003, radiusM: type == ClueType.close ? 30 : 150);
+    _spent += _shop().costs[type]!;
+    _bought.remove(type);
+    _bought[type] = Clue(
+      type: type,
+      at: now,
+      direction: type == ClueType.direction ? 'nord-est' : null,
+      half: type == ClueType.hotZone ? 'nord' : null,
+      circle: type == ClueType.direction ? null : circle,
+      expiresAt: type == ClueType.close ? now.add(const Duration(seconds: 10)) : null,
+    );
+    return _shop();
+  }
+
   /// Cycle de 60 s : 30 s d'attente, puis 30 s où le cercle est affiché.
   @override
   Future<Reveal> getReveal(String code) async {
@@ -132,6 +159,7 @@ class PreviewGameService extends GameService {
       phase: _phase,
       result: _result,
       serverNow: now,
+      shop: _fugitive == _myUid ? null : _shop(),
       huntMin: defaultHuntMin,
       revealEveryMin: defaultRevealEveryMin,
       huntEndsAt: _startedAt.add(const Duration(minutes: defaultHuntMin)),

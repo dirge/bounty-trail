@@ -12,6 +12,7 @@ import '../services/location_service.dart';
 import '../services/preview_services.dart' show uiPreview;
 import '../services/vibration_service.dart';
 import '../theme.dart';
+import '../widgets/clue_panel.dart';
 import '../widgets/distress_panel.dart';
 import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
@@ -55,6 +56,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   DateTime? _warnedFor; // apparition pour laquelle le fugitif a déjà été prévenu
   StreamSubscription<Game?>? _gameSub;
   GameZone? _zone;
+  bool _showClues = false;
+  bool _clueBusy = false;
+  String? _clueError;
+  ClueShop? _bought; // réponse du dernier achat, en attendant le prochain sondage
+  DateTime? _hiddenClue; // indice que le chasseur a masqué
+  DateTime? _spiedAt; // fugitif : dernier achat d'indice signalé
   DateTime? _leftZoneAt; // fugitif : sortie constatée par ce téléphone
   CaptureRequest? _capture; // dernière demande de capture écrite par le serveur
   DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
@@ -227,6 +234,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       // Nouvelle coupure, en cours ou déjà refermée : le fugitif en est averti dès qu'il la voit.
       if (widget.isFugitive && r.signalLostMs > (_reveal?.signalLostMs ?? 0) && !_signalWasLost) widget.vibration.warning();
       _signalWasLost = r.signalLostSince != null;
+      if (widget.isFugitive && r.cluesBought > (_reveal?.cluesBought ?? r.cluesBought)) {
+        _spiedAt = _now;
+        widget.vibration.warning();
+      }
+      _bought = null;
       setState(() {
         _reveal = r;
         _error = null;
@@ -330,6 +342,60 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     widget.vibration.warning();
   }
 
+  ClueShop? get _shop => _bought ?? _reveal?.shop;
+
+  /// Le dernier indice acheté, sauf s'il est masqué ou périmé.
+  Clue? get _clue {
+    final c = _shop?.clues.lastOrNull;
+    if (c == null || c.at == _hiddenClue || (c.expiresAt != null && !_now.isBefore(c.expiresAt!))) return null;
+    return c;
+  }
+
+  Future<void> _buyClue(ClueType type) async {
+    setState(() {
+      _clueBusy = true;
+      _clueError = null;
+    });
+    try {
+      final shop = await widget.service.buyClue(widget.code, type);
+      if (!mounted) return;
+      setState(() {
+        _bought = shop;
+        _showClues = false; // on montre l'indice sur la carte
+      });
+    } on GameException catch (e) {
+      if (mounted) setState(() => _clueError = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _clueError = 'Connexion perdue, réessaie.');
+    } finally {
+      if (mounted) setState(() => _clueBusy = false);
+    }
+  }
+
+  String _clueSummary(Clue c) => switch (c.type) {
+        ClueType.direction => c.direction == 'immobile'
+            ? 'Il n’a presque pas bougé depuis 5 min'
+            : 'Il se dirigeait vers ${const {'est', 'ouest'}.contains(c.direction) ? 'l’' : 'le '}${c.direction}',
+        ClueType.hotZone => 'Il est dans la moitié ${c.half}',
+        ClueType.close => 'Il est dans ce cercle serré',
+      };
+
+  Widget _clueCard(Clue c) => Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(children: [
+            Expanded(child: Text('${_clueSummary(c)} (${_clock(c.at)})')),
+            IconButton(
+              tooltip: 'Masquer l’indice',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => _hiddenClue = c.at),
+            ),
+          ]),
+        ),
+      );
+
   /// Ce téléphone sait-il où il est ? Sinon, seul le serveur peut dire si je suis dehors.
   bool get _located => _me != null && _zone != null && _access == LocationAccess.granted;
 
@@ -417,6 +483,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     HuntMap(
                       me: _me,
                       zone: _zone,
+                      clue: widget.isFugitive ? null : _clue,
                       circle: widget.isFugitive ? null : (_revealing ? r?.circle : r?.lastKnown ?? r?.zoneCircle),
                       meColor: AppColors.role(isFugitive: widget.isFugitive),
                     ),
@@ -425,6 +492,36 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                       Positioned(top: 8, right: 8, child: _quitButton()),
                     // Toujours accessible, même sans réponse du serveur.
                     Positioned(top: 8, left: 8, child: DistressButton(busy: _distressBusy, onTrigger: _distress)),
+                    if (!widget.isFugitive && _clue != null && !_showClues)
+                      Positioned(left: 8, right: 8, bottom: 72, child: _clueCard(_clue!)),
+                    if (!widget.isFugitive && _shop != null && !_showClues)
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: FilledButton(
+                          onPressed: () => setState(() {
+                            _showClues = true;
+                            _clueError = null;
+                          }),
+                          child: Text('Indices · ${_shop!.points} pts'),
+                        ),
+                      ),
+                    if (!widget.isFugitive && _shop != null && _showClues)
+                      Positioned.fill(
+                        top: 72,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: CluePanel(
+                            shop: _shop!,
+                            now: _now,
+                            busy: _clueBusy,
+                            error: _clueError,
+                            blocked: r?.signalLostSince != null ? 'Signal perdu : aucun indice pour le moment.' : null,
+                            onBuy: _buyClue,
+                            onClose: () => setState(() => _showClues = false),
+                          ),
+                        ),
+                      ),
                   ]),
                 ),
                 if (r != null) _captureBar(),
@@ -578,7 +675,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final blocked = access != null && access != LocationAccess.granted;
     return GameFooter(
       message: blocked ? access.message : _hint(r),
-      error: _error ?? _signalNote(r) ?? _zoneNote(r),
+      error: _error ?? _spyNote() ?? _signalNote(r) ?? _zoneNote(r),
       // Ce que le serveur applique vraiment : repère des Cloud Functions pas à jour (builds de test).
       debugInfo: !kDebugMode || uiPreview || r == null
           ? null
@@ -597,6 +694,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   String? _signalNote(Reveal? r) {
     if (r == null || !widget.isFugitive || r.signalLostMs == 0) return null;
     return 'Signal perdu au total : ${_minSec(Duration(milliseconds: r.signalLostMs))} sur 5:00. Prime ${r.prizePct} %.';
+  }
+
+  /// Affiché 20 secondes après l'achat d'un indice.
+  String? _spyNote() {
+    final at = _spiedAt;
+    return at != null && _now.difference(at) < const Duration(seconds: 20) ? 'Un chasseur vient d’acheter un indice sur toi.' : null;
   }
 
   /// Le fugitif garde aussi sous les yeux le temps passé hors zone.
