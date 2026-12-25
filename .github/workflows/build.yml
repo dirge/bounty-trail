@@ -44,7 +44,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             # pipefail est actif (shell: bash ci-dessus) : le code de sortie est celui de flutter, pas de tee.
-            if flutter build apk --debug 2>&1 | tee build.log; then exit 0; fi
+            if flutter build apk --debug --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee build.log; then exit 0; fi
             # On ne réessaie que pour un problème de téléchargement du NDK ; toute autre erreur est définitive.
             if ! grep -qiE "sdkmanager|ndk;|zip END header|unexpected end of|Premature end|Read timed out|Connection reset|Could not (GET|HEAD|download)" build.log; then
               echo "Échec sans rapport avec un téléchargement : pas de nouvel essai."

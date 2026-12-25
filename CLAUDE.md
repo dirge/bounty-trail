@@ -21,6 +21,9 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - Functions : `cd functions && npm install && npm test` (`node --test`, tests dans les `*.test.js`).
 - Déploiement (plan Blaze requis, Simon le lance lui-même) : `firebase deploy --only functions,firestore:rules --project bounty-trail`.
 
+## Version
+- Celle de l'appli est dans `pubspec.yaml`, indépendante de la version des règles. La CI remplace le numéro de build par le numéro d'exécution du workflow ; l'accueil affiche les deux.
+
 ## CI (GitHub Actions)
 - `build.yml` : `flutter analyze`, `flutter test`, puis `flutter build apk --debug` (artefact `bounty-trail-debug-apk`). Il ne réessaie le build que si l'échec vient du téléchargement du NDK.
 - Avant de proposer une PR, lancer `flutter analyze` et `flutter test` (et `npm test` si `functions/` change).
