@@ -116,6 +116,28 @@ void main() {
     expect(find.text('Se connecter avec Google'), findsOneWidget);
   });
 
+  testWidgets('suppression du compte : confirmée, puis retour à la connexion', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = PreviewGameService();
+    await tester.pumpWidget(BountyTrailApp(service: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Supprimer mon compte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(service.account, isNotNull);
+
+    await tester.tap(find.text('Supprimer mon compte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supprimer'));
+    await tester.pumpAndSettle();
+    expect(service.account, isNull);
+    expect(find.text('Se connecter avec Google'), findsOneWidget);
+  });
+
   test('nom Google ramené à la longueur d’un pseudo', () {
     expect(PlayerProfile.shortName('  Alice Martin '), 'Alice Martin');
     expect(PlayerProfile.shortName('Jean-Christophe de la Fontaine').length, lessThanOrEqualTo(20));

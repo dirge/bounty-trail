@@ -2,8 +2,11 @@
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const functionsV1 = require('firebase-functions/v1'); // suppression d'un compte : pas de déclencheur v2
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, Timestamp } = require('firebase-admin/firestore');
+const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
+const account = require('./account');
 const { getMessaging } = require('firebase-admin/messaging');
 const distress = require('./distress');
 const schedule = require('./schedule');
@@ -638,3 +641,46 @@ async function notifyDistress(ref, senderUid, name) {
   const res = await getMessaging().sendEachForMulticast(distress.messageFor(name, ref.id, list));
   if (res.failureCount) console.error('Notifications d’alerte en échec', res.responses.filter((r) => !r.success).map((r) => r.error.code));
 }
+
+// Efface tout ce qui désigne un joueur. Sans effet la seconde fois.
+// Parcourt toutes les parties : suffisant pour un petit groupe.
+async function purge(uid) {
+  const mine = ['players', 'positions', 'tokens', 'wallets', 'alerts'];
+  for (const ref of await db.collection('games').listDocuments()) {
+    const [gameSnap, ...docs] = await db.getAll(ref, ...mine.map((c) => ref.collection(c).doc(uid)));
+    const game = gameSnap.data() || {};
+    const found = docs.filter((d) => d.exists);
+    if (!found.length && game.hostUid !== uid && game.fugitiveUid !== uid) continue;
+    const todo = gameSnap.exists ? account.cleanGame(game, uid, FieldValue.delete()) : { patch: {} };
+    if (todo.remove) {
+      await db.recursiveDelete(ref);
+      continue;
+    }
+    await Promise.all(found.map((d) => d.ref.delete()));
+    // Fugitif : l'historique et les cercles viennent de ses positions.
+    if (game.fugitiveUid === uid) {
+      await Promise.all([db.recursiveDelete(ref.collection('server')), db.recursiveDelete(ref.collection('reveals'))]);
+    }
+    if (Object.keys(todo.patch).length) await ref.update(todo.patch);
+  }
+  await db.collection('users').doc(uid).delete();
+}
+
+// Suppression demandée depuis l'appli : les données, puis le compte.
+exports.deleteAccount = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const nowMs = Date.now();
+  for (const ref of await db.collection('games').listDocuments()) {
+    const [gameSnap, meSnap] = await db.getAll(ref, ref.collection('players').doc(uid));
+    const game = gameSnap.data();
+    if (game && game.status === 'running' && account.blocks(game, { isPlayer: meSnap.exists, nowMs, huntEndsAtMs: huntEndsAtOf(game) })) {
+      throw new HttpsError('failed-precondition', `Tu joues dans la partie ${ref.id} : attends qu'elle soit finie.`);
+    }
+  }
+  await purge(uid);
+  await getAuth().deleteUser(uid);
+  return { ok: true };
+});
+
+// Compte supprimé à la main dans la console (demande reçue par la page web) : mêmes effacements.
+exports.purgeDeletedAccount = functionsV1.region('europe-west1').auth.user().onDelete((user) => purge(user.uid));
