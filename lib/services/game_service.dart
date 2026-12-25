@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:latlong2/latlong.dart' show Distance, Haversine, LatLng, LengthUnit;
 
 import '../game_result.dart';
@@ -251,13 +252,22 @@ class DistressAlert {
   }
 }
 
+/// Compte Google connecté.
+class Account {
+  const Account({required this.name, this.photo});
+
+  final String name; // déjà ramené à la longueur d'un pseudo
+  final String? photo;
+}
+
 class Player {
-  Player({required this.uid, required this.name, this.color = 0, this.avatar = 0, this.gpsReady = false});
+  Player({required this.uid, required this.name, this.color = 0, this.avatar = 0, this.photo, this.gpsReady = false});
 
   final String uid;
   final String name;
   final int color; // index dans profileColors
   final int avatar; // index dans avatarIcons
+  final String? photo;
   final bool gpsReady; // localisation active et autorisée sur son téléphone
 }
 
@@ -279,7 +289,7 @@ const revealEveryMinRange = (5, 30);
 const defaultZoneRadiusM = 750;
 const zoneRadiusRange = (250, 1500);
 
-/// Accès à Firebase : connexion anonyme, création/jonction de partie, lobby.
+/// Accès à Firebase : connexion Google, création/jonction de partie, lobby.
 /// Les instances Firebase ne sont lues qu'à l'usage, pour faciliter les tests.
 class GameService {
   static const maxPlayers = 4;
@@ -301,9 +311,42 @@ class GameService {
 
   String? get currentUid => _auth.currentUser?.uid;
 
+  static Future<void>? _googleReady;
+
+  Future<void> _google() => _googleReady ??= GoogleSignIn.instance.initialize();
+
+  static Account? _accountOf(User? user) => user == null || user.isAnonymous
+      ? null
+      : Account(name: PlayerProfile.shortName(user.displayName), photo: user.photoURL);
+
+  /// Compte resté connecté depuis la dernière fois, ou null.
+  Future<Account?> restoreAccount() async => _accountOf(await _auth.authStateChanges().first);
+
+  /// Ouvre le choix du compte Google. Lève une [GameException] si la connexion échoue.
+  Future<Account> signIn() async {
+    try {
+      await _google();
+      final google = await GoogleSignIn.instance.authenticate();
+      final credential = GoogleAuthProvider.credential(idToken: google.authentication.idToken);
+      return _accountOf((await _auth.signInWithCredential(credential)).user)!;
+    } on GoogleSignInException catch (e) {
+      // Android répond aussi « annulé » quand la configuration Firebase est incomplète.
+      throw GameException(e.code == GoogleSignInExceptionCode.canceled
+          ? 'Connexion annulée. Si tu n’as rien annulé, la configuration Google de l’appli est incomplète.'
+          : 'Connexion Google impossible (${e.code.name}).');
+    }
+  }
+
+  Future<void> signOut() async {
+    await _google();
+    await GoogleSignIn.instance.signOut();
+    await _auth.signOut();
+  }
+
   Future<String> ensureSignedIn() async {
-    final user = _auth.currentUser ?? (await _auth.signInAnonymously()).user;
-    return user!.uid;
+    final user = _auth.currentUser;
+    if (user == null || user.isAnonymous) throw GameException('Connecte-toi avec Google.');
+    return user.uid;
   }
 
   static String normalizeCode(String raw) => raw.trim().toUpperCase();
@@ -396,6 +439,7 @@ class GameService {
               name: p.name,
               color: p.color,
               avatar: p.avatar,
+              photo: p.photo,
               gpsReady: d.data()['gpsReady'] == true,
             );
           }).toList());

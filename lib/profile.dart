@@ -2,23 +2,27 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Profil d'un joueur : pseudo, couleur et avatar, choisis une fois et gardés
-/// dans Firestore (`users/{uid}`), puis copiés dans la fiche du joueur quand il
-/// rejoint une partie. La couleur et l'avatar sont des index dans les listes
-/// ci-dessous : ne jamais réordonner ni retirer d'entrée, seulement en ajouter
-/// (et alors relever `profileColorCount` / `avatarCount` ici ET dans
-/// `firestore.rules`).
+/// Profil d'un joueur : nom et photo du compte Google, et couleur choisie sur l'accueil.
+/// Il est gardé dans Firestore (`users/{uid}`), puis copié dans la fiche du joueur quand il
+/// rejoint une partie. La couleur et l'avatar sont des index dans les listes ci-dessous :
+/// ne jamais réordonner ni retirer d'entrée, seulement en ajouter (et alors relever
+/// `profileColorCount` / `avatarCount` ici ET dans `firestore.rules`). L'avatar ne se choisit
+/// plus : son icône ne sert que si la photo manque.
 class PlayerProfile {
-  const PlayerProfile({required this.name, this.color = 0, this.avatar = 0});
+  const PlayerProfile({required this.name, this.color = 0, this.avatar = 0, this.photo});
 
   final String name;
   final int color;
   final int avatar;
+  final String? photo; // adresse de la photo Google
 
   static const maxNameLength = 20;
 
-  PlayerProfile copyWith({String? name, int? color, int? avatar}) =>
-      PlayerProfile(name: name ?? this.name, color: color ?? this.color, avatar: avatar ?? this.avatar);
+  /// Nom Google ramené à la longueur d'un pseudo.
+  static String shortName(String? name) {
+    final short = String.fromCharCodes((name ?? '').trim().runes.take(maxNameLength)).trim();
+    return short.isEmpty ? 'Joueur' : short;
+  }
 
   /// Lit un document Firestore ; un index absent ou hors bornes retombe sur 0
   /// (anciennes fiches de joueur créées avant les profils).
@@ -26,9 +30,10 @@ class PlayerProfile {
         name: (d['name'] as String?) ?? '',
         color: _index(d['color'], profileColorCount),
         avatar: _index(d['avatar'], avatarCount),
+        photo: d['photo'] as String?,
       );
 
-  Map<String, dynamic> toMap() => {'name': name, 'color': color, 'avatar': avatar};
+  Map<String, dynamic> toMap() => {'name': name, 'color': color, 'avatar': avatar, 'photo': ?photo};
 
   static int _index(Object? v, int count) => v is int && v >= 0 && v < count ? v : 0;
 }
@@ -60,20 +65,29 @@ const avatarIcons = <IconData>[
 const profileColorCount = 6;
 const avatarCount = 8;
 
-/// Pastille ronde : l'avatar du joueur sur sa couleur.
+/// Pastille ronde : la photo du joueur (à défaut son icône), cerclée de sa couleur.
 class PlayerAvatar extends StatelessWidget {
-  const PlayerAvatar({super.key, required this.color, required this.avatar, this.radius = 20});
+  const PlayerAvatar({super.key, required this.color, required this.avatar, this.photo, this.radius = 20});
 
   final int color;
   final int avatar;
+  final String? photo;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
+    final url = photo;
     return CircleAvatar(
       radius: radius,
       backgroundColor: profileColors[color % profileColorCount],
-      child: Icon(avatarIcons[avatar % avatarCount], size: radius * 1.1, color: AppColors.background),
+      child: CircleAvatar(
+        radius: radius - 3,
+        backgroundColor: profileColors[color % profileColorCount],
+        foregroundImage: url == null ? null : NetworkImage(url),
+        // Sans réseau, l'icône reste visible.
+        onForegroundImageError: url == null ? null : (_, _) {},
+        child: Icon(avatarIcons[avatar % avatarCount], size: radius, color: AppColors.background),
+      ),
     );
   }
 }

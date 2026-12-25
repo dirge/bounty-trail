@@ -3,14 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../profile.dart';
 import '../theme.dart';
 
-/// Choix de la couleur et de l'avatar (le pseudo a son propre champ sur l'accueil).
+/// Choix de la couleur (le nom et la photo viennent du compte Google).
 class ProfileEditor extends StatelessWidget {
-  const ProfileEditor({super.key, required this.color, required this.avatar, required this.onColor, required this.onAvatar});
+  const ProfileEditor({super.key, required this.color, required this.onColor});
 
   final int color;
-  final int avatar;
   final ValueChanged<int> onColor;
-  final ValueChanged<int> onAvatar;
 
   @override
   Widget build(BuildContext context) {
@@ -31,35 +29,6 @@ class ProfileEditor extends StatelessWidget {
                 onTap: () => onColor(i),
                 child: CircleAvatar(radius: 18, backgroundColor: profileColors[i]),
               ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        const Text('Ton avatar', style: TextStyle(color: AppColors.muted)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (var i = 0; i < avatarCount; i++)
-              _Choice(
-                key: ValueKey('avatar-$i'),
-                label: 'Avatar ${i + 1}',
-                selected: i == avatar,
-                onTap: () => onAvatar(i),
-                child: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: AppColors.surface,
-                  child: Icon(avatarIcons[i], size: 20, color: AppColors.ink),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            PlayerAvatar(color: color, avatar: avatar, radius: 26),
-            const SizedBox(width: 12),
-            const Text('Aperçu', style: TextStyle(color: AppColors.muted)),
           ],
         ),
       ],

@@ -44,6 +44,17 @@ class PreviewGameService extends GameService {
   @override
   String? get currentUid => _myUid;
 
+  Account? account = const Account(name: 'Toi'); // null : pour voir l'écran de connexion
+
+  @override
+  Future<Account?> restoreAccount() async => account;
+
+  @override
+  Future<Account> signIn() async => account = const Account(name: 'Toi');
+
+  @override
+  Future<void> signOut() async => account = null;
+
   @override
   Future<String> ensureSignedIn() async => _myUid;
 
@@ -53,7 +64,7 @@ class PreviewGameService extends GameService {
   @override
   Future<void> saveProfile(PlayerProfile profile) async {}
 
-  Player _me(PlayerProfile p) => Player(uid: _myUid, name: p.name, color: p.color, avatar: p.avatar);
+  Player _me(PlayerProfile p) => Player(uid: _myUid, name: p.name, color: p.color, avatar: p.avatar, photo: p.photo);
 
   @override
   Future<String> createGame(PlayerProfile profile, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
