@@ -1,0 +1,53 @@
+name: Build Google Play (signé)
+
+# Lancé à la main, depuis main : Actions > ce workflow > Run workflow.
+on:
+  workflow_dispatch:
+
+jobs:
+  bundle:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: false
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Sans les secrets, on s'arrête : un paquet signé avec la clé de debug serait inutilisable.
+      - name: Installer la clé de publication
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets RELEASE_KEYSTORE_BASE64 et RELEASE_KEYSTORE_PASSWORD requis (docs/publication.md)."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          umask 077
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=bounty-trail"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > android/key.properties
+      # Google Play refuse un numéro de build déjà utilisé : celui du workflow ne fait qu'augmenter.
+      - run: flutter build appbundle --release --build-number="$GITHUB_RUN_NUMBER"
+      - name: Afficher l'empreinte de signature
+        run: keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | grep -i "SHA1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bounty-trail-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 3
+      - name: Effacer la clé
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"

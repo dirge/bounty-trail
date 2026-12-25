@@ -28,6 +28,8 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - `build.yml` : `flutter analyze`, `flutter test`, puis `flutter build apk --debug` (artefact `bounty-trail-debug-apk`). Il ne réessaie le build que si l'échec vient du téléchargement du NDK.
 - Avant de proposer une PR, lancer `flutter analyze` et `flutter test` (et `npm test` si `functions/` change).
 
+- `release.yml` : lancé à la main sur `main`, produit l'AAB signé pour Google Play (secrets `RELEASE_KEYSTORE_BASE64` et `RELEASE_KEYSTORE_PASSWORD` ; marche à suivre dans `docs/publication.md`).
+
 ## Pièges connus
 - Suivi en arrière-plan : `geolocator` (notification de premier plan) + `permission_handler` **épinglé à ^12** (la 13 exige compileSdk 37, le projet est en 36). Ne pas monter la version sans cela.
 - Suivi : `GameScreen` contrôle le GPS toutes les 5 s et relance le flux après une erreur, mais seulement appli visible (Android interdit de démarrer le service depuis l'arrière-plan).
