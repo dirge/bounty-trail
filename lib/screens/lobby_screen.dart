@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../profile.dart';
+import '../services/address_service.dart';
 import '../services/device_service.dart';
 import '../services/game_service.dart';
 import '../services/location_service.dart';
@@ -40,7 +41,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
   bool _starting = false;
   LatLng? _me; // relevée une fois, pour me situer par rapport à la zone
   bool _locating = false;
-  bool _placing = false; // organisateur : placement de la zone en cours
+  final _address = TextEditingController();
+  bool _searching = false;
+  List<AddressMatch> _matches = const []; // adresses proposées à l'organisateur
+  String? _addressError;
   double? _draggedRadius; // curseur en cours de réglage
   Timer? _timer;
 
@@ -57,6 +61,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _address.dispose();
     super.dispose();
   }
 
@@ -132,20 +137,34 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
-  /// Centre la zone sur la position actuelle de l'organisateur.
-  Future<void> _centerZone(GameZone? current) async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _placing = true);
+  /// Cherche l'adresse saisie ; l'organisateur choisit ensuite parmi les résultats.
+  Future<void> _search() async {
+    final query = _address.text.trim();
+    if (_searching || query.isEmpty) return;
+    setState(() {
+      _searching = true;
+      _matches = const [];
+      _addressError = null;
+    });
     try {
-      final p = await _location.current();
+      final found = await widget.service.addresses.search(query);
       if (!mounted) return;
-      setState(() => _me = LatLng(p.latitude, p.longitude));
-      await _saveZone(GameZone(lat: p.latitude, lng: p.longitude, radiusM: current?.radiusM ?? defaultZoneRadiusM.toDouble()));
+      setState(() {
+        _matches = found;
+        if (found.isEmpty) _addressError = 'Adresse introuvable. Précise la ville ou le code postal.';
+      });
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Position introuvable, réessaie dehors.')));
+      if (mounted) setState(() => _addressError = 'Recherche impossible, vérifie ta connexion.');
     } finally {
-      if (mounted) setState(() => _placing = false);
+      if (mounted) setState(() => _searching = false);
     }
+  }
+
+  Future<void> _pick(AddressMatch match, GameZone? current) async {
+    FocusScope.of(context).unfocus();
+    setState(() => _matches = const []);
+    _address.text = match.label;
+    await _saveZone(GameZone(lat: match.lat, lng: match.lng, radiusM: current?.radiusM ?? defaultZoneRadiusM.toDouble()));
   }
 
   List<Widget> _zoneSection(GameZone? zone, {required bool isHost}) {
@@ -154,7 +173,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     return [
       Text(
         shown == null
-            ? (isHost ? 'Zone de jeu : à définir depuis le milieu du terrain.' : "L'organisateur n'a pas encore défini la zone de jeu.")
+            ? (isHost ? 'Zone de jeu : saisis l\'adresse de son centre.' : "L'organisateur n'a pas encore défini la zone de jeu.")
             : 'Zone de jeu : ${radius.round()} m de rayon',
         textAlign: TextAlign.center,
       ),
@@ -180,10 +199,28 @@ class _LobbyScreenState extends State<LobbyScreen> {
               if (mounted) setState(() => _draggedRadius = null);
             },
           ),
-        OutlinedButton(
-          onPressed: _placing || _access != LocationAccess.granted ? null : () => _centerZone(zone),
-          child: Text(zone == null ? 'Centrer la zone sur moi' : 'Recentrer la zone sur moi'),
+        TextField(
+          controller: _address,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _search(),
+          decoration: InputDecoration(
+            labelText: 'Adresse du centre',
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              tooltip: 'Chercher',
+              icon: const Icon(Icons.search),
+              onPressed: _searching ? null : _search,
+            ),
+          ),
         ),
+        if (_searching) const LinearProgressIndicator(),
+        if (_addressError != null)
+          Text(_addressError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
+        for (final m in _matches)
+          ListTile(leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
+        if (_matches.isNotEmpty)
+          const Text('Adresses © contributeurs OpenStreetMap',
+              style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.right),
       ],
       const SizedBox(height: 16),
     ];

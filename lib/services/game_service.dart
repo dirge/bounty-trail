@@ -7,6 +7,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../game_result.dart';
 import '../profile.dart';
+import 'address_service.dart';
 import 'location_service.dart';
 import 'session_store.dart';
 
@@ -199,6 +200,9 @@ class GameService {
 
   /// Service de position imposé (mode aperçu de l'UI) ; null = le vrai GPS.
   LocationService? get locationOverride => null;
+
+  /// Recherche d'adresse, pour le centre de la zone de jeu.
+  AddressService get addresses => const AddressService();
 
   /// Partie à reprendre si Android ferme l'appli.
   SessionStore get session => const SessionStore();

@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../game_result.dart';
 import '../profile.dart';
+import 'address_service.dart';
 import 'game_service.dart';
 import 'location_service.dart';
 import 'session_store.dart';
@@ -33,6 +34,9 @@ class PreviewGameService extends GameService {
 
   @override
   LocationService? get locationOverride => PreviewLocationService();
+
+  @override
+  AddressService get addresses => PreviewAddressService();
 
   @override
   final SessionStore session = MemorySessionStore();
@@ -188,6 +192,12 @@ class PreviewGameService extends GameService {
   Future<void> leave(String code) async {
     _status = 'lobby';
   }
+}
+
+class PreviewAddressService extends AddressService {
+  @override
+  Future<List<AddressMatch>> search(String query) async =>
+      [AddressMatch(label: 'Hôtel de Ville, Paris', lat: _center.$1, lng: _center.$2)];
 }
 
 class PreviewLocationService extends LocationService {

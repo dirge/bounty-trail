@@ -79,8 +79,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await _shoot(tester, key, '2-salle-attente');
 
-    await tester.scrollUntilVisible(find.text('Centrer la zone sur moi'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Centrer la zone sur moi'));
+    await tester.scrollUntilVisible(find.byTooltip('Chercher'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.byType(TextField), 'Hôtel de Ville, Paris');
+    await tester.tap(find.byTooltip('Chercher'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.scrollUntilVisible(find.byType(ListTile).last, 100, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.widgetWithText(ListTile, 'Hôtel de Ville, Paris'));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
     await _shoot(tester, key, '2b-salle-attente-zone');

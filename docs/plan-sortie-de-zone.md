@@ -16,14 +16,15 @@ Les zones interdites ne sont pas dans ce plan.
 
 | Question | Décision |
 |---|---|
-| Centre et rayon | Centre = position de l'organisateur quand il définit la zone ; rayon de 250 à 1500 m, 750 m par défaut |
+| Centre et rayon | Centre = adresse saisie par l'organisateur ; rayon de 250 à 1500 m, 750 m par défaut |
 | Imprécision du GPS | Hors zone seulement si la distance au centre, moins la précision GPS, dépasse le rayon |
 | Signal perdu alors que le fugitif était dehors | Le compteur hors zone continue jusqu'à une position reçue dans la zone, pour que couper le téléphone ne rapporte rien |
 | Les 5 minutes hors zone | Tout le temps passé dehors, les 60 premières secondes de chaque sortie comprises |
 
 ## PR 1 : définir la zone
 
-- **Salle d'attente :** l'organisateur place la zone (« centrer sur moi » et curseur de rayon).
+- **Salle d'attente :** l'organisateur saisit l'adresse du centre (recherche Nominatim,
+  OpenStreetMap) et règle le rayon au curseur.
   Tous les joueurs la voient sur une carte avant le lancement.
 - **Données :** `games/{code}.zone = { lat, lng, radiusM }`, modifiable par l'organisateur dans la
   salle d'attente seulement (`firestore.rules`, mêmes bornes que le serveur).

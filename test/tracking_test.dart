@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bounty_trail/screens/game_screen.dart';
+import 'package:bounty_trail/services/address_service.dart';
 import 'package:bounty_trail/screens/lobby_screen.dart';
 import 'package:bounty_trail/services/game_service.dart';
 import 'package:bounty_trail/services/location_service.dart';
@@ -26,12 +27,27 @@ class _Location extends PreviewLocationService {
   }
 }
 
+class _Addresses extends AddressService {
+  _Addresses(this.queries);
+  final List<String> queries;
+
+  @override
+  Future<List<AddressMatch>> search(String query) async {
+    queries.add(query);
+    return query == 'nulle part' ? [] : [const AddressMatch(label: 'Place de la Mairie, Rennes', lat: 48.11, lng: -1.68)];
+  }
+}
+
 class _Service extends PreviewGameService {
   final games = StreamController<Game?>.broadcast();
   int polls = 0;
   int sent = 0;
   bool offline = false;
   final zones = <GameZone>[];
+
+  final queries = <String>[];
+  @override
+  AddressService get addresses => _Addresses(queries);
 
   @override
   Future<void> setZone(String code, GameZone zone) async => zones.add(zone);
@@ -105,10 +121,21 @@ void main() {
     expect(start().onPressed, isNull);
     expect(find.byType(HuntMap), findsNothing);
 
-    await tester.tap(find.text('Centrer la zone sur moi'));
+    await tester.enterText(find.byType(TextField), 'nulle part');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(find.textContaining('Adresse introuvable'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'place de la mairie');
+    expect(service.queries, ['nulle part']); // rien pendant la frappe
+    await tester.tap(find.byTooltip('Chercher'));
+    await tester.pump();
+    expect(service.zones, isEmpty); // il faut choisir un résultat
+    await tester.tap(find.widgetWithText(ListTile, 'Place de la Mairie, Rennes'));
     await tester.pump();
     expect(service.zones.single.radiusM, defaultZoneRadiusM);
-    expect(service.zones.single.lat, closeTo(48.8566, 1e-9));
+    expect(service.zones.single.lat, 48.11);
+    expect(service.zones.single.lng, -1.68);
 
     service.games.add(game('lobby', zone: service.zones.single));
     await tester.pump();
@@ -134,7 +161,7 @@ void main() {
     await tester.pump();
     expect(find.byType(HuntMap), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
-    expect(find.textContaining('zone sur moi'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     await close(tester);
   });
 
