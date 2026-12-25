@@ -12,7 +12,20 @@
           "package_name": "app.bountytrail.bounty_trail"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "46424127421-mat4spdvup3vpaj803gitn84g4brdmsi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.bountytrail.bounty_trail",
+            "certificate_hash": "5255e92006e92700fd07f2561e6bab6ec825300e"
+          }
+        },
+        {
+          "client_id": "46424127421-r46g8c6ektpuk8ig3jauuifv2kjnk63k.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCveVxFs0jnf3gd9IkcLyO-2pXlKnT_RKc"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "46424127421-r46g8c6ektpuk8ig3jauuifv2kjnk63k.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
