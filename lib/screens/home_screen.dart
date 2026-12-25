@@ -75,14 +75,24 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _run(Future<String> Function(PlayerProfile profile) action) async {
+  /// Ouvre la page de création ou celle pour rejoindre, puis la partie obtenue.
+  Future<void> _start({
+    required String title,
+    required String action,
+    required List<Widget> fields,
+    required Future<String> Function(PlayerProfile profile) submit,
+  }) async {
     final name = _name.text.trim();
     if (name.isEmpty) {
       setState(() => _error = 'Choisis un pseudo.');
       return;
     }
+    setState(() => _error = null);
     final profile = PlayerProfile(name: name, color: _color, avatar: _avatar);
-    await _open(() => action(profile));
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) => _FormScreen(title: title, action: action, fields: fields, submit: () => submit(profile)),
+    ));
+    if (code != null && mounted) await _open(() async => code);
   }
 
   /// Obtient un code de partie, puis ouvre cette partie.
@@ -98,18 +108,57 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => LobbyScreen(service: widget.service, code: code),
       ));
       await _loadSaved();
-    } on GameException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } on FirebaseException catch (e) {
-      if (mounted) setState(() => _error = 'Erreur Firebase (${e.plugin}/${e.code}) : ${e.message}');
     } catch (e) {
-      if (mounted) setState(() => _error = 'Erreur de connexion : $e');
+      if (mounted) setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<String> _create(PlayerProfile profile) {
+  void _openCreate() => _start(
+        title: 'Créer une partie',
+        action: 'Créer la partie',
+        submit: _create,
+        fields: [
+          TextField(
+            controller: _huntMin,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: 'Durée de la chasse (min)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _revealEveryMin,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: 'Intervalle entre apparitions du cercle (min)',
+              helperText: 'Toutes les 5 min pendant le dernier quart d\'heure',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      );
+
+  void _openJoin() => _start(
+        title: 'Rejoindre une partie',
+        action: 'Rejoindre',
+        submit: _join,
+        fields: [
+          TextField(
+            controller: _code,
+            autofocus: true,
+            maxLength: 4,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Code de la partie', border: OutlineInputBorder()),
+          ),
+        ],
+      );
+
+  Future<String> _create(PlayerProfile profile) async {
     final hunt = _parse(_huntMin.text, huntMinRange, 'La durée de la chasse');
     final every = _parse(_revealEveryMin.text, revealEveryMinRange, "L'intervalle entre apparitions");
     return widget.service.createGame(profile, huntMin: hunt, revealEveryMin: every);
@@ -159,40 +208,13 @@ class _HomeScreenState extends State<HomeScreen> {
               onAvatar: (i) => setState(() => _avatar = i),
             ),
             const SizedBox(height: 24),
-            TextField(
-              controller: _huntMin,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'Durée de la chasse (min)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _revealEveryMin,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'Intervalle entre apparitions du cercle (min)',
-                helperText: 'Toutes les 5 min pendant le dernier quart d\'heure',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
             FilledButton(
-              onPressed: _busy ? null : () => _run(_create),
+              onPressed: _busy ? null : _openCreate,
               child: const Text('Créer une partie'),
             ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _code,
-              maxLength: 4,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Code de la partie', border: OutlineInputBorder()),
-            ),
+            const SizedBox(height: 12),
             OutlinedButton(
-              onPressed: _busy ? null : () => _run(_join),
+              onPressed: _busy ? null : _openJoin,
               child: const Text('Rejoindre une partie'),
             ),
             if (_error != null) ...[
@@ -201,6 +223,68 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+String _errorText(Object e) => switch (e) {
+      GameException() => e.message,
+      FirebaseException() => 'Erreur Firebase (${e.plugin}/${e.code}) : ${e.message}',
+      _ => 'Erreur de connexion : $e',
+    };
+
+/// Formulaire de création ou pour rejoindre ; renvoie le code de la partie à l'accueil.
+class _FormScreen extends StatefulWidget {
+  const _FormScreen({required this.title, required this.action, required this.fields, required this.submit});
+
+  final String title;
+  final String action;
+  final List<Widget> fields;
+  final Future<String> Function() submit;
+
+  @override
+  State<_FormScreen> createState() => _FormScreenState();
+}
+
+class _FormScreenState extends State<_FormScreen> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final code = await widget.submit();
+      // Page quittée entre-temps : on ne ferme pas celle d'en dessous.
+      if (mounted) Navigator.of(context).pop(code);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = _errorText(e);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          ...widget.fields,
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _busy ? null : _submit, child: Text(widget.action)),
+          if (_error != null) ...[
+            const SizedBox(height: 16),
+            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+        ],
       ),
     );
   }

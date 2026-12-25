@@ -1,7 +1,8 @@
 import 'package:bounty_trail/main.dart';
 import 'package:bounty_trail/profile.dart';
 import 'package:bounty_trail/services/game_service.dart';
-import 'package:flutter/widgets.dart';
+import 'package:bounty_trail/services/preview_services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -62,6 +63,42 @@ void main() {
     expect((old.color, old.avatar), (0, 0));
     final bad = PlayerProfile.fromMap({'name': 'Bob', 'color': 99, 'avatar': -1});
     expect((bad.color, bad.avatar), (0, 0));
+  });
+
+  testWidgets('créer et rejoindre ont chacun leur page', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(BountyTrailApp(service: PreviewGameService()));
+    await tester.pump();
+    expect(find.text('Code de la partie'), findsNothing);
+    expect(find.text('Durée de la chasse (min)'), findsNothing);
+
+    // Sans pseudo, on reste sur l'accueil.
+    await tester.tap(find.text('Créer une partie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choisis un pseudo.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Simon');
+    await tester.tap(find.text('Créer une partie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Durée de la chasse (min)'), findsOneWidget);
+    expect(find.text('Code de la partie'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, '5');
+    await tester.tap(find.text('Créer la partie'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('doit être un entier'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rejoindre une partie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Code de la partie'), findsOneWidget);
+    expect(find.text('Durée de la chasse (min)'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'AB');
+    await tester.tap(find.text('Rejoindre'));
+    await tester.pumpAndSettle();
+    expect(find.text('Le code a 4 lettres.'), findsOneWidget);
   });
 
   testWidgets("l'accueil propose couleurs et avatars", (tester) async {
