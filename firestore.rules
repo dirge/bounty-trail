@@ -1,25 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    // Connexion Google obligatoire.
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
     function isMember(code) {
       return exists(/databases/$(database)/documents/games/$(code)/players/$(request.auth.uid));
     }
 
-    // Profil du joueur (pseudo, couleur, avatar) : lisible et modifiable par lui seul.
+    // Profil du joueur (nom et photo Google, couleur) : lisible et modifiable par lui seul.
     // Il est copié dans la fiche du joueur à chaque partie rejointe (games/{code}/players).
     // Couleur et avatar sont des index : bornes identiques à profileColorCount et
     // avatarCount dans lib/profile.dart.
     function validProfile(d) {
       return d.name is string && d.name.size() > 0 && d.name.size() <= 20
         && d.color is int && d.color >= 0 && d.color < 6
-        && d.avatar is int && d.avatar >= 0 && d.avatar < 8;
+        && d.avatar is int && d.avatar >= 0 && d.avatar < 8
+        // Photo du compte Google seulement : pas d'adresse arbitraire chargée par les autres.
+        && (!('photo' in d)
+            || (d.photo is string && d.photo.size() < 1024
+                && d.photo.matches('https://[a-z0-9-]+[.]googleusercontent[.]com/.*')));
     }
 
     match /users/{uid} {
       allow read: if signedIn() && uid == request.auth.uid;
       allow create, update: if signedIn() && uid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['name', 'color', 'avatar'])
+        && request.resource.data.keys().hasOnly(['name', 'color', 'avatar', 'photo'])
         && validProfile(request.resource.data);
       allow delete: if signedIn() && uid == request.auth.uid;
     }
@@ -63,13 +70,13 @@ service cloud.firestore {
         allow read: if signedIn() && (uid == request.auth.uid || isMember(code));
         // On ne crée / modifie / supprime que sa propre fiche.
         allow create: if signedIn() && uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['name', 'color', 'avatar', 'joinedAt'])
+          && request.resource.data.keys().hasOnly(['name', 'color', 'avatar', 'photo', 'joinedAt'])
           && validProfile(request.resource.data)
           // getAfter: à la création d'une partie, la fiche de l'organisateur est
           // écrite dans le même lot que la partie, qui n'existe pas encore avant.
           && getAfter(/databases/$(database)/documents/games/$(code)).data.status == 'lobby';
         allow update: if signedIn() && uid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'color', 'avatar', 'gpsReady'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'color', 'avatar', 'photo', 'gpsReady'])
           // gpsReady : ce téléphone a sa localisation active et autorisée (vérifié par startGame).
           && (!('gpsReady' in request.resource.data) || request.resource.data.gpsReady is bool)
           && validProfile(request.resource.data);

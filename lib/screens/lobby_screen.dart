@@ -350,7 +350,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             for (final p in players)
               Card(
                 child: ListTile(
-                  leading: PlayerAvatar(color: p.color, avatar: p.avatar),
+                  leading: PlayerAvatar(color: p.color, avatar: p.avatar, photo: p.photo),
                   title: Text(p.name + (p.uid == myUid ? ' (toi)' : '')),
                   subtitle: Text(
                     p.uid == game.fugitiveUid ? 'Fugitif' : 'Chasseur',

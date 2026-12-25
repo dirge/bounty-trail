@@ -11,7 +11,8 @@ void main() {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(BountyTrailApp(service: GameService()));
+    await tester.pumpWidget(BountyTrailApp(service: PreviewGameService()));
+    await tester.pump();
     expect(find.text('Créer une partie'), findsOneWidget);
     expect(find.text('Rejoindre une partie'), findsOneWidget);
   });
@@ -74,12 +75,6 @@ void main() {
     expect(find.text('Code de la partie'), findsNothing);
     expect(find.text('Durée de la chasse (min)'), findsNothing);
 
-    // Sans pseudo, on reste sur l'accueil.
-    await tester.tap(find.text('Créer une partie'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choisis un pseudo.'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), 'Simon');
     await tester.tap(find.text('Créer une partie'));
     await tester.pumpAndSettle();
     expect(find.text('Durée de la chasse (min)'), findsOneWidget);
@@ -101,10 +96,29 @@ void main() {
     expect(find.text('Le code a 4 lettres.'), findsOneWidget);
   });
 
-  testWidgets("l'accueil propose couleurs et avatars", (tester) async {
-    await tester.pumpWidget(BountyTrailApp(service: GameService()));
-    expect(find.text('Ta couleur'), findsOneWidget);
+  testWidgets("sans compte, l'accueil ne propose que la connexion Google", (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(BountyTrailApp(service: PreviewGameService()..account = null));
+    await tester.pump();
+    expect(find.text('Créer une partie'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.tap(find.text('Se connecter avec Google'));
+    await tester.pumpAndSettle();
+    expect(find.text('Toi'), findsOneWidget);
     expect(find.byKey(const ValueKey('color-${profileColorCount - 1}')), findsOneWidget);
-    expect(find.byKey(const ValueKey('avatar-${avatarCount - 1}')), findsOneWidget);
+    expect(find.text('Créer une partie'), findsOneWidget);
+
+    await tester.tap(find.text('Se déconnecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Se connecter avec Google'), findsOneWidget);
+  });
+
+  test('nom Google ramené à la longueur d’un pseudo', () {
+    expect(PlayerProfile.shortName('  Alice Martin '), 'Alice Martin');
+    expect(PlayerProfile.shortName('Jean-Christophe de la Fontaine').length, lessThanOrEqualTo(20));
+    expect(PlayerProfile.shortName(null), 'Joueur');
   });
 }

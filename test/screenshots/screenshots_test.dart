@@ -72,7 +72,6 @@ void main() {
     await _shoot(tester, key, '1-accueil');
 
     // Créer une partie -> salle d'attente.
-    await tester.enterText(find.byType(TextField).first, 'Toi');
     await tester.tap(find.text('Créer une partie'));
     await tester.pumpAndSettle();
     await _shoot(tester, key, '1b-creer');

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,12 +19,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _name = TextEditingController();
+  Account? _account;
+  bool _checking = true; // le compte de la dernière fois est en cours de relecture
   final _code = TextEditingController();
   final _huntMin = TextEditingController(text: '$defaultHuntMin');
   final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
   int _color = 0;
-  int _avatar = 0;
   bool _busy = false;
   String? _error;
   String? _saved; // partie quittée sans la terminer (appli fermée, retour accidentel)
@@ -30,8 +32,70 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProfile();
-    _resumeOnLaunch();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    Account? account;
+    try {
+      account = await widget.service.restoreAccount();
+    } catch (e) {
+      _error = _errorText(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _account = account;
+      _checking = false;
+    });
+    if (account != null) await _enter();
+  }
+
+  /// Une fois connecté : ma couleur, puis la partie restée ouverte.
+  Future<void> _enter() async {
+    unawaited(_loadProfile());
+    await _resumeOnLaunch();
+  }
+
+  Future<void> _signIn() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final account = await widget.service.signIn();
+      if (!mounted) return;
+      setState(() {
+        _account = account;
+        _busy = false;
+      });
+      await _enter();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = _errorText(e);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _busy = true);
+    try {
+      await widget.service.session.clearGame();
+      await widget.service.signOut();
+      if (!mounted) return;
+      setState(() {
+        _account = null;
+        _saved = null;
+        _color = 0;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// Android a pu fermer l'appli en pleine partie : on y retourne sans attendre,
@@ -51,24 +115,17 @@ class _HomeScreenState extends State<HomeScreen> {
         return _saved!;
       });
 
-  /// Pré-remplit le profil enregistré. Sans réseau ou sans profil, on garde les
-  /// valeurs par défaut : le joueur les saisit à la main.
+  /// Reprend la couleur enregistrée. Sans réseau ou sans profil, on garde la première.
   Future<void> _loadProfile() async {
     try {
       final profile = await widget.service.loadProfile();
       if (!mounted || profile == null) return;
-      setState(() {
-        // Ne pas écraser ce que le joueur a déjà commencé à taper.
-        if (_name.text.isEmpty) _name.text = profile.name;
-        _color = profile.color;
-        _avatar = profile.avatar;
-      });
+      setState(() => _color = profile.color);
     } catch (_) {}
   }
 
   @override
   void dispose() {
-    _name.dispose();
     _code.dispose();
     _huntMin.dispose();
     _revealEveryMin.dispose();
@@ -82,13 +139,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required List<Widget> fields,
     required Future<String> Function(PlayerProfile profile) submit,
   }) async {
-    final name = _name.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = 'Choisis un pseudo.');
-      return;
-    }
     setState(() => _error = null);
-    final profile = PlayerProfile(name: name, color: _color, avatar: _avatar);
+    final account = _account!;
+    final profile = PlayerProfile(name: account.name, color: _color, photo: account.photo);
     final code = await Navigator.of(context).push<String>(MaterialPageRoute(
       builder: (_) => _FormScreen(title: title, action: action, fields: fields, submit: () => submit(profile)),
     ));
@@ -189,34 +242,44 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const Text("Chasse à l'homme géolocalisée", textAlign: TextAlign.center),
             const SizedBox(height: 24),
-            if (_saved != null) ...[
+            if (_checking)
+              const Center(child: CircularProgressIndicator())
+            else if (_account == null) ...[
+              const Text('Connecte-toi pour jouer. Les autres joueurs verront ton nom et ta photo.',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
               FilledButton(
-                onPressed: _busy ? null : _resume,
-                child: Text('Reprendre la partie $_saved'),
+                onPressed: _busy ? null : _signIn,
+                child: const Text('Se connecter avec Google'),
               ),
+            ] else ...[
+              if (_saved != null) ...[
+                FilledButton(
+                  onPressed: _busy ? null : _resume,
+                  child: Text('Reprendre la partie $_saved'),
+                ),
+                const SizedBox(height: 24),
+              ],
+              Row(children: [
+                PlayerAvatar(color: _color, avatar: 0, photo: _account!.photo, radius: 30),
+                const SizedBox(width: 12),
+                Expanded(child: Text(_account!.name, style: Theme.of(context).textTheme.titleLarge)),
+              ]),
+              const SizedBox(height: 16),
+              ProfileEditor(color: _color, onColor: (i) => setState(() => _color = i)),
               const SizedBox(height: 24),
+              FilledButton(
+                onPressed: _busy ? null : _openCreate,
+                child: const Text('Créer une partie'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _busy ? null : _openJoin,
+                child: const Text('Rejoindre une partie'),
+              ),
+              const SizedBox(height: 12),
+              TextButton(onPressed: _busy ? null : _signOut, child: const Text('Se déconnecter')),
             ],
-            TextField(
-              controller: _name,
-              maxLength: PlayerProfile.maxNameLength,
-              decoration: const InputDecoration(labelText: 'Ton pseudo', border: OutlineInputBorder()),
-            ),
-            ProfileEditor(
-              color: _color,
-              avatar: _avatar,
-              onColor: (i) => setState(() => _color = i),
-              onAvatar: (i) => setState(() => _avatar = i),
-            ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _busy ? null : _openCreate,
-              child: const Text('Créer une partie'),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: _busy ? null : _openJoin,
-              child: const Text('Rejoindre une partie'),
-            ),
             if (_error != null) ...[
               const SizedBox(height: 16),
               Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

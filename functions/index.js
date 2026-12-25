@@ -30,7 +30,9 @@ function gameRef(code) {
 }
 
 function requireAuth(request) {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  if (!request.auth || !request.auth.token.firebase || request.auth.token.firebase.sign_in_provider !== 'google.com') {
+    throw new HttpsError('unauthenticated', 'Connexion avec Google requise.');
+  }
   return request.auth.uid;
 }
 
