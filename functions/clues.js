@@ -72,5 +72,5 @@ function halfOf(pos, circle, northSouth) {
 }
 
 module.exports = {
-  TYPES, CLOSE_RADIUS_M, CLOSE_VISIBLE_MS, pointsOf, costOf, offers, refusal, addToTrail, direction, halfOf,
+  TYPES, SECTORS, CLOSE_RADIUS_M, CLOSE_VISIBLE_MS, pointsOf, costOf, offers, refusal, addToTrail, direction, halfOf,
 };

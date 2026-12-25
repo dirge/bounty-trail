@@ -148,6 +148,16 @@ class PreviewGameService extends GameService {
     return _shop();
   }
 
+  FugitivePowers _powers = const FugitivePowers(decoysLeft: 3, jamsLeft: 2);
+
+  @override
+  Future<FugitivePowers> usePower(String code, Power power) async => _powers = FugitivePowers(
+        decoysLeft: _powers.decoysLeft - (power == Power.decoy ? 1 : 0),
+        armed: _powers.armed || power == Power.decoy,
+        jamsLeft: _powers.jamsLeft - (power == Power.jam ? 1 : 0),
+        jamReadyAt: power == Power.jam ? DateTime.now().add(const Duration(minutes: 30)) : _powers.jamReadyAt,
+      );
+
   /// Cycle de 60 s : 30 s d'attente, puis 30 s où le cercle est affiché.
   @override
   Future<Reveal> getReveal(String code) async {
@@ -160,6 +170,7 @@ class PreviewGameService extends GameService {
       result: _result,
       serverNow: now,
       shop: _fugitive == _myUid ? null : _shop(),
+      powers: _fugitive == _myUid ? _powers : null,
       huntMin: defaultHuntMin,
       revealEveryMin: defaultRevealEveryMin,
       huntEndsAt: _startedAt.add(const Duration(minutes: defaultHuntMin)),

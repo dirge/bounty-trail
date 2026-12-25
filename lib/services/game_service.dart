@@ -140,10 +140,33 @@ class ClueShop {
   }
 }
 
+/// Capacités du fugitif (règles v0.8 §7), mêmes identifiants que functions/index.js.
+enum Power { decoy, jam }
+
+/// Ce qu'il reste au fugitif.
+class FugitivePowers {
+  const FugitivePowers({required this.decoysLeft, required this.jamsLeft, this.armed = false, this.jamReadyAt});
+
+  final int decoysLeft;
+  final bool armed; // un leurre attend le prochain achat
+  final int jamsLeft;
+  final DateTime? jamReadyAt; // brouillage déjà utilisé dans cette tranche de 30 min
+
+  static FugitivePowers fromMap(Map<Object?, Object?> m) {
+    final ready = (m['jamReadyAt'] as num?)?.toInt() ?? 0;
+    return FugitivePowers(
+      decoysLeft: (m['decoysLeft'] as num).toInt(),
+      armed: m['armed'] == true,
+      jamsLeft: (m['jamsLeft'] as num).toInt(),
+      jamReadyAt: ready == 0 ? null : DateTime.fromMillisecondsSinceEpoch(ready),
+    );
+  }
+}
+
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle, this.shop, this.cluesBought = 0});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle, this.shop, this.cluesBought = 0, this.powers, this.jammed = false});
 
   final String phase; // hunt | over
   final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
@@ -167,6 +190,8 @@ class Reveal {
   final Circle? zoneCircle; // affiché en continu chez les chasseurs
   final ClueShop? shop; // chasseurs ; null = serveur pas à jour
   final int cluesBought; // fugitif : nombre d'indices achetés contre lui
+  final FugitivePowers? powers; // fugitif ; null = serveur pas à jour
+  final bool jammed; // l'apparition en cours est brouillée
 
   static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
 
@@ -191,6 +216,8 @@ class Reveal {
       zoneCircle: out == null ? null : Circle.fromMap(out),
       shop: m['shop'] == null ? null : ClueShop.fromMap(m['shop'] as Map<Object?, Object?>),
       cluesBought: (m['cluesBought'] as num?)?.toInt() ?? 0,
+      powers: m['powers'] == null ? null : FugitivePowers.fromMap(m['powers'] as Map<Object?, Object?>),
+      jammed: m['jammed'] == true,
       nextRevealAt: _ms(m['nextRevealAt']),
       revealEndsAt: _ms(m['revealEndsAt']),
       huntEndsAt: _ms(m['huntEndsAt']),
@@ -440,6 +467,16 @@ class GameService {
       return ClueShop.fromMap(res.data as Map<Object?, Object?>);
     } on FirebaseFunctionsException catch (e) {
       throw GameException(_functionError(e, 'Achat impossible.'));
+    }
+  }
+
+  /// Le fugitif pose un leurre ou brouille la prochaine apparition.
+  Future<FugitivePowers> usePower(String code, Power power) async {
+    try {
+      final res = await _functions.httpsCallable('usePower').call({'code': code, 'power': power.name});
+      return FugitivePowers.fromMap(res.data as Map<Object?, Object?>);
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Capacité indisponible.'));
     }
   }
 
