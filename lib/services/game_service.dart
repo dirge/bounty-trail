@@ -343,6 +343,22 @@ class GameService {
     await _auth.signOut();
   }
 
+  /// Efface définitivement mon compte et mes données (côté serveur), puis me déconnecte.
+  Future<void> deleteAccount() async {
+    try {
+      await _functions.httpsCallable('deleteAccount').call<Object?>();
+    } on FirebaseFunctionsException catch (e) {
+      throw GameException(_functionError(e, 'Suppression impossible, réessaie.'));
+    }
+    try {
+      await _google();
+      await GoogleSignIn.instance.disconnect(); // retire aussi l'accès accordé à l'appli
+    } catch (_) {
+      // Le compte est déjà supprimé : la déconnexion locale suffit.
+    }
+    await _auth.signOut();
+  }
+
   Future<String> ensureSignedIn() async {
     final user = _auth.currentUser;
     if (user == null || user.isAnonymous) throw GameException('Connecte-toi avec Google.');

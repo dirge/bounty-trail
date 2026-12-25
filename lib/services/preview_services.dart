@@ -56,6 +56,9 @@ class PreviewGameService extends GameService {
   Future<void> signOut() async => account = null;
 
   @override
+  Future<void> deleteAccount() async => account = null;
+
+  @override
   Future<String> ensureSignedIn() async => _myUid;
 
   @override

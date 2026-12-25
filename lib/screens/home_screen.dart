@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../profile.dart';
 import '../services/game_service.dart';
+import '../theme.dart';
 import '../widgets/version_label.dart';
 import 'lobby_screen.dart';
 
@@ -70,11 +71,33 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _signOut() async {
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Supprimer ton compte ?'),
+        content: const Text('Ton compte et tes données de jeu sont effacés. C’est définitif.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _leaveAccount(widget.service.deleteAccount);
+  }
+
+  Future<void> _signOut() => _leaveAccount(widget.service.signOut);
+
+  /// Déconnexion ou suppression : retour à l'écran de connexion, plus rien à reprendre.
+  Future<void> _leaveAccount(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
+      await action();
       await widget.service.session.clearGame();
-      await widget.service.signOut();
       if (!mounted) return;
       setState(() {
         _account = null;
@@ -258,6 +281,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               TextButton(onPressed: _busy ? null : _signOut, child: const Text('Se déconnecter')),
+              TextButton(
+                onPressed: _busy ? null : _deleteAccount,
+                style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                child: const Text('Supprimer mon compte'),
+              ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 16),
