@@ -7,18 +7,20 @@
 const LOST_AFTER_MS = 90 * 1000;
 const TOLERANCE_MS = 2 * 60 * 1000;
 const MAX_LOST_MS = 5 * 60 * 1000;
-const PRIZE_PCT_PER_MIN = 10;
 const BREAKDOWN_BATTERY_PCT = 5;
+const { prizePct } = require('./prize');
 
 // Coupures déjà refermées : { [débutMs]: duréeMs }. La clé évite de compter deux fois la
 // même coupure (événement Firestore livré deux fois, ou coupure relue avant enregistrement).
 
 // État du signal à l'instant nowMs, la dernière position datant de lastAtMs (le lancement
 // de la partie s'il n'y en a aucune). La fin de la chasse arrête le décompte.
-// -> { currentMs, totalMs, prizePct, disqualifiedAtMs }
+// -> { currentMs, totalMs, prizePct, penalized: [[de, à]], disqualifiedAtMs }
+//    prizePct : pour le signal seul ; `penalized` sert à le combiner avec la sortie de zone.
 //    currentMs : durée de la coupure en cours, 0 tant que le signal n'est pas perdu.
 function status({ gaps = {}, lastAtMs, nowMs, huntEndsAtMs }) {
-  const closed = Object.entries(gaps).filter(([start]) => Number(start) !== lastAtMs).map(([, ms]) => ms);
+  const past = Object.entries(gaps).filter(([start]) => Number(start) !== lastAtMs);
+  const closed = past.map(([, ms]) => ms);
   const closedMs = closed.reduce((a, b) => a + b, 0);
   const until = Math.min(nowMs, huntEndsAtMs);
   let currentMs = until - lastAtMs > LOST_AFTER_MS ? until - lastAtMs : 0;
@@ -29,9 +31,10 @@ function status({ gaps = {}, lastAtMs, nowMs, huntEndsAtMs }) {
     disqualifiedAtMs = lastAtMs + currentMs;
     if (disqualifiedAtMs >= huntEndsAtMs) disqualifiedAtMs = null; // la chasse a fini avant
   }
-  const penaltyMs = [...closed, currentMs].reduce((a, ms) => a + Math.max(0, ms - TOLERANCE_MS), 0);
-  const prizePct = Math.max(0, Math.round(100 - (penaltyMs * PRIZE_PCT_PER_MIN) / 60000));
-  return { currentMs, totalMs: closedMs + currentMs, prizePct, disqualifiedAtMs };
+  const penalized = [...past.map(([start, ms]) => [Number(start), ms]), [lastAtMs, currentMs]]
+    .filter(([, ms]) => ms > TOLERANCE_MS)
+    .map(([start, ms]) => [start + TOLERANCE_MS, start + ms]);
+  return { currentMs, totalMs: closedMs + currentMs, prizePct: prizePct(penalized), penalized, disqualifiedAtMs };
 }
 
 // Panne ou faute, d'après la batterie de la dernière position reçue (inconnue = faute).

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:latlong2/latlong.dart' show Distance, Haversine, LatLng, LengthUnit;
 
 import '../game_result.dart';
 import '../profile.dart';
@@ -40,6 +41,11 @@ class GameZone {
   final double lat;
   final double lng;
   final double radiusM;
+
+  /// Hors zone sans doute possible, compte tenu de la précision du GPS (même règle que
+  /// functions/zone.js, qui fait foi pour les pénalités).
+  bool excludes(LatLng p, double accuracy) =>
+      const Distance(calculator: Haversine()).as(LengthUnit.Meter, LatLng(lat, lng), p) - accuracy > radiusM;
 
   Map<String, double> toMap() => {'lat': lat, 'lng': lng, 'radiusM': radiusM};
 
@@ -90,7 +96,7 @@ class Circle {
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle});
 
   final String phase; // hunt | over
   final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
@@ -108,6 +114,10 @@ class Reveal {
   final DateTime? signalLostSince; // dernière position reçue ; null = signal présent
   final Circle? lastKnown; // figé, chez les chasseurs après 2 minutes de coupure
   final DateTime? lastKnownAt;
+  // Sortie de zone du fugitif (§9). Les chasseurs ne la reçoivent qu'après 60 s dehors.
+  final DateTime? outOfZoneSince; // début de la sortie en cours
+  final int outOfZoneMs; // cumul sur la partie (fugitif seulement)
+  final Circle? zoneCircle; // affiché en continu chez les chasseurs
 
   static DateTime? _ms(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
 
@@ -115,6 +125,7 @@ class Reveal {
     final c = m['circle'] as Map<Object?, Object?>?;
     final last = m['lastKnown'] as Map<Object?, Object?>?;
     final cfg = m['config'] as Map<Object?, Object?>?;
+    final out = m['zoneCircle'] as Map<Object?, Object?>?;
     return Reveal(
       huntMin: (cfg?['huntMin'] as num?)?.toInt(),
       revealEveryMin: (cfg?['revealEveryMin'] as num?)?.toInt(),
@@ -126,6 +137,9 @@ class Reveal {
       signalLostSince: _ms(m['signalLostSince']),
       lastKnown: last == null ? null : Circle.fromMap(last),
       lastKnownAt: _ms(last?['at']),
+      outOfZoneSince: _ms(m['outOfZoneSince']),
+      outOfZoneMs: (m['outOfZoneMs'] as num?)?.toInt() ?? 0,
+      zoneCircle: out == null ? null : Circle.fromMap(out),
       nextRevealAt: _ms(m['nextRevealAt']),
       revealEndsAt: _ms(m['revealEndsAt']),
       huntEndsAt: _ms(m['huntEndsAt']),

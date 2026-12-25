@@ -19,8 +19,9 @@ class _FakeVibration extends VibrationService {
 
 /// Serveur factice qui renvoie toujours la même réponse, avec une demande de capture éventuelle.
 class _FixedService extends PreviewGameService {
-  _FixedService(this.reveal, {this.capture});
+  _FixedService(this.reveal, {this.capture, this.zone});
   final Reveal reveal;
+  final GameZone? zone;
   final CaptureRequest? capture;
   final requests = <String>[];
   final answers = <bool>[];
@@ -31,7 +32,7 @@ class _FixedService extends PreviewGameService {
   @override
   Future<Reveal> getReveal(String code) async => reveal;
   @override
-  Stream<Game?> watchGame(String code) => Stream.value(Game(code: code, hostUid: 'me', status: 'running', capture: capture));
+  Stream<Game?> watchGame(String code) => Stream.value(Game(code: code, hostUid: 'me', status: 'running', capture: capture, zone: zone));
   @override
   Future<void> requestCapture(String code) async {
     requests.add(code);
@@ -234,4 +235,40 @@ void main() {
     expect(Reveal.fromMap({'phase': 'hunt', 'huntEndsAt': 7000}).huntEndsAt!.millisecondsSinceEpoch, 7000);
     expect(Reveal.fromMap({'phase': 'hunt'}).huntEndsAt, isNull);
   });
+  testWidgets('fugitif hors zone : averti par son téléphone, compte à rebours de 60 s', (tester) async {
+    // La position factice est à Paris : la zone, à Rennes, la laisse dehors.
+    final service = _FixedService(Reveal(phase: 'hunt'), zone: const GameZone(lat: 48.11, lng: -1.68, radiusM: 750));
+    final vibration = await open(tester, Reveal(phase: 'hunt'), fugitive: true, service: service);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu es hors de la zone'), findsOneWidget);
+    expect(find.text('Reviens avant la fin du compte à rebours.'), findsOneWidget);
+    expect(vibration.warnings, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('fugitif dans la zone : aucune alerte', (tester) async {
+    final service = _FixedService(Reveal(phase: 'hunt'), zone: const GameZone(lat: 48.8566, lng: 2.3522, radiusM: 750));
+    final vibration = await open(tester, Reveal(phase: 'hunt'), fugitive: true, service: service);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu es hors de la zone'), findsNothing);
+    expect(vibration.warnings, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('chasseur : fugitif hors zone, cercle affiché et prime', (tester) async {
+    final reveal = Reveal(
+      phase: 'hunt',
+      prizePct: 80,
+      outOfZoneSince: DateTime.now().subtract(const Duration(minutes: 3)),
+      zoneCircle: Circle(lat: 48.857, lng: 2.353, radiusM: 150),
+    );
+    final vibration = await open(tester, reveal, fugitive: false);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Fugitif hors zone'), findsOneWidget);
+    expect(find.text('Prime 80 %'), findsOneWidget);
+    expect(tester.widget<HuntMap>(find.byType(HuntMap)).circle, reveal.zoneCircle);
+    expect(vibration.reveals, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }

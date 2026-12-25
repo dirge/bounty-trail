@@ -55,6 +55,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   DateTime? _warnedFor; // apparition pour laquelle le fugitif a déjà été prévenu
   StreamSubscription<Game?>? _gameSub;
   GameZone? _zone;
+  DateTime? _leftZoneAt; // fugitif : sortie constatée par ce téléphone
   CaptureRequest? _capture; // dernière demande de capture écrite par le serveur
   DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
   bool _captureBusy = false;
@@ -102,6 +103,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       _warnFugitive();
+      _watchZone();
       _settleCapture();
       setState(() {});
     });
@@ -221,6 +223,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       if (r.serverNow != null) _skew = r.serverNow!.difference(DateTime.now());
       if (r.circle != null && _reveal?.circle == null) widget.vibration.reveal();
+      if (r.zoneCircle != null && _reveal?.zoneCircle == null) widget.vibration.reveal();
       // Nouvelle coupure, en cours ou déjà refermée : le fugitif en est averti dès qu'il la voit.
       if (widget.isFugitive && r.signalLostMs > (_reveal?.signalLostMs ?? 0) && !_signalWasLost) widget.vibration.warning();
       _signalWasLost = r.signalLostSince != null;
@@ -327,6 +330,49 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     widget.vibration.warning();
   }
 
+  /// Ce téléphone sait-il où il est ? Sinon, seul le serveur peut dire si je suis dehors.
+  bool get _located => _me != null && _zone != null && _access == LocationAccess.granted;
+
+  /// Le fugitif est averti dès que son GPS le place hors zone, sans attendre le serveur.
+  void _watchZone() {
+    if (!widget.isFugitive || !_located || _reveal?.phase == 'over') return;
+    final outside = _zone!.excludes(_me!, _lastAccuracy);
+    if (outside == (_leftZoneAt != null)) return;
+    _leftZoneAt = outside ? _now : null;
+    if (outside) widget.vibration.warning();
+    // Le temps que la position parte, puis on redemande au serveur où l'on en est.
+    _poll?.cancel();
+    _poll = Timer(const Duration(seconds: 2), _refresh);
+  }
+
+  /// Début de la sortie de zone à afficher, ou null. Le serveur donne l'heure qui fait foi ;
+  /// le fugitif, lui, voit son retour sans l'attendre.
+  DateTime? _outSince(Reveal r) {
+    if (!widget.isFugitive || !_located) return r.outOfZoneSince;
+    return _leftZoneAt == null ? null : (r.outOfZoneSince ?? _leftZoneAt);
+  }
+
+  /// Sortie de zone (règles v0.6 §9) : 60 s pour revenir, puis cercle affiché et prime en baisse.
+  Widget _outHeader(Reveal r, DateTime since) {
+    final out = _now.difference(since);
+    final left = 60 - out.inSeconds;
+    final grace = widget.isFugitive && left > 0;
+    return GameHeader(
+      isFugitive: widget.isFugitive,
+      title: widget.isFugitive ? 'Tu es hors de la zone' : 'Fugitif hors zone',
+      value: grace ? null : _minSec(out),
+      ringSeconds: grace ? left : null,
+      ringTotal: 60,
+      detail: !widget.isFugitive
+          ? 'Son cercle reste affiché jusqu’à son retour.'
+          : grace
+              ? 'Reviens avant la fin du compte à rebours.'
+              : 'Reviens : ton cercle est affiché et la prime baisse.',
+      trailing: 'Prime ${r.prizePct} %',
+      danger: true,
+    );
+  }
+
   /// Secondes restantes, arrondies vers le haut : « 10 s » s'affiche bien à 10 s.
   int _secondsTo(DateTime t) => (t.difference(_now).inMilliseconds / 1000).ceil().clamp(0, 1 << 30);
 
@@ -371,7 +417,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     HuntMap(
                       me: _me,
                       zone: _zone,
-                      circle: widget.isFugitive ? null : (_revealing ? r?.circle : r?.lastKnown),
+                      circle: widget.isFugitive ? null : (_revealing ? r?.circle : r?.lastKnown ?? r?.zoneCircle),
                       meColor: AppColors.role(isFugitive: widget.isFugitive),
                     ),
                     // Sur la carte pour ne pas prendre de hauteur ; masqué pendant qu'il faut répondre à une capture.
@@ -455,6 +501,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       return header('${capture.hunterName} est sur toi', ring: _secondsTo(capture.expiresAt), ringTotal: 10, danger: true);
     }
     if (r.signalLostSince != null) return _lostHeader(r);
+    final since = _outSince(r);
+    if (since != null) return _outHeader(r, since);
     if (_revealing) {
       final left = _secondsTo(r.revealEndsAt!);
       if (widget.isFugitive) return header('Ton cercle est visible', ring: left, danger: true);
@@ -530,7 +578,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final blocked = access != null && access != LocationAccess.granted;
     return GameFooter(
       message: blocked ? access.message : _hint(r),
-      error: _error ?? _signalNote(r),
+      error: _error ?? _signalNote(r) ?? _zoneNote(r),
       // Ce que le serveur applique vraiment : repère des Cloud Functions pas à jour (builds de test).
       debugInfo: !kDebugMode || uiPreview || r == null
           ? null
@@ -551,11 +599,20 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return 'Signal perdu au total : ${_minSec(Duration(milliseconds: r.signalLostMs))} sur 5:00. Prime ${r.prizePct} %.';
   }
 
+  /// Le fugitif garde aussi sous les yeux le temps passé hors zone.
+  String? _zoneNote(Reveal? r) {
+    if (r == null || !widget.isFugitive || r.outOfZoneMs == 0) return null;
+    return 'Hors zone au total : ${_minSec(Duration(milliseconds: r.outOfZoneMs))} sur 5:00. Prime ${r.prizePct} %.';
+  }
+
   String _hint(Reveal? r) {
     if (r == null) return 'La partie est lancée.';
     if (r.signalLostSince != null) {
       if (widget.isFugitive) return 'Les chasseurs savent que ton signal est perdu.';
       return r.lastKnown == null ? 'Ni position ni indice pour le moment.' : 'La zone est figée : il a pu bouger depuis.';
+    }
+    if (_outSince(r) != null) {
+      return widget.isFugitive ? 'Disqualification à 5 min cumulées hors zone.' : 'La zone rouge contient le fugitif.';
     }
     if (_revealing) {
       if (widget.isFugitive) return 'Change de direction dès que le cercle a disparu.';
