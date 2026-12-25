@@ -73,3 +73,5 @@ jobs:
       - name: Signaler l'APK non envoyé
         if: steps.upload.outcome == 'failure'
         run: echo "::warning::APK compilé mais non envoyé (quota de stockage plein ?). Voir l'étape upload-artifact."
+      - name: TEMPORAIRE, build de publication sans clé
+        run: flutter build appbundle --release
