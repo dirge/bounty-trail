@@ -39,6 +39,9 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 ## Reste à faire
 Test écran verrouillé avant de fusionner la perte de signal (un fugitif honnête serait disqualifié) ; test sur téléphones de l'alerte de détresse et de sa notification ; essai de la sortie de zone sur téléphones, zones interdites, essai des indices sur téléphones, essai des leurres et brouillages, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
 
+## Localisation et Google Play
+- Toute demande d'autorisation de position passe d'abord par `widgets/location_disclosure.dart` (texte exigé par Google : à mettre à jour si une nouvelle fonction utilise la position en arrière-plan).
+
 ## Interface
 - Maquette de l'écran de partie (Claude Design, privée, compte de Simon) : https://claude.ai/artifact/MdXLXCyTmo9KkpdDrBgCFr. Le code fait foi pour ce qui est déjà implémenté.
 - Style sombre et tendu : ambre = chasseur, bleu clair = fugitif, rouge réservé au cercle et au danger. Utiliser `AppColors` et `displayStyle` (`lib/theme.dart`), pas de couleurs en dur.

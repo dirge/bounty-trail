@@ -16,8 +16,14 @@ class _Location extends PreviewLocationService {
   LocationAccess access = LocationAccess.granted;
   final streams = <StreamController<Position>>[];
 
+  int asked = 0;
+
   @override
-  Future<LocationAccess> ensureAccess() async => access;
+  Future<LocationAccess> ensureAccess() async {
+    asked++;
+    return access;
+  }
+
   @override
   Future<LocationAccess> checkAccess() async => access;
   @override
@@ -203,6 +209,30 @@ void main() {
     expect(find.byType(HuntMap), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
     expect(find.byType(TextField), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('la localisation est expliquée avant toute demande', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final location = _Location()..access = LocationAccess.denied;
+    await show(tester, LobbyScreen(service: _Service(), code: 'DEMO', location: location));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('même quand l’application est fermée ou n’est pas utilisée'), findsOneWidget);
+    expect(find.text('Politique de confidentialité'), findsOneWidget);
+    expect(location.asked, 0);
+
+    await tester.tap(find.text('Plus tard'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(location.asked, 0); // refus : aucune demande
+
+    await close(tester);
+    await show(tester, LobbyScreen(key: UniqueKey(), service: _Service(), code: 'DEMO', location: location));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Continuer'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(location.asked, 1);
     await close(tester);
   });
 

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../profile.dart';
 import '../services/game_service.dart';
 import '../theme.dart';
+import '../widgets/privacy_link.dart';
 import '../widgets/version_label.dart';
 import 'lobby_screen.dart';
 
@@ -292,6 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
             const SizedBox(height: 24),
+            const PrivacyLink(),
             const VersionLabel(),
           ],
         ),
