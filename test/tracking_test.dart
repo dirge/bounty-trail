@@ -127,9 +127,10 @@ void main() {
     expect(find.textContaining('Adresse introuvable'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'place de la mairie');
-    expect(service.queries, ['nulle part']); // rien pendant la frappe
-    await tester.tap(find.byTooltip('Chercher'));
+    expect(service.queries, ['nulle part']); // pas avant une pause dans la frappe
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
+    expect(service.queries, ['nulle part', 'place de la mairie']);
     expect(service.zones, isEmpty); // il faut choisir un résultat
     await tester.tap(find.widgetWithText(ListTile, 'Place de la Mairie, Rennes'));
     await tester.pump();
@@ -165,6 +166,28 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.widgetWithText(ListTile, 'Place de la Mairie, Rennes').hitTestable(), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('une seule recherche par pause, et rien sous 3 caractères', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _Service();
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: _Location()));
+    service.games.add(game('lobby', zone: null));
+    await tester.pump();
+    await tester.pump();
+    for (final text in ['pl', 'pla', 'plac', 'place']) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(service.queries, ['place']);
+    await tester.enterText(find.byType(TextField), 'pl');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(service.queries, ['place']);
+    expect(find.byType(ListTile, skipOffstage: false), findsNWidgets(3)); // les joueurs seuls
     await close(tester);
   });
 

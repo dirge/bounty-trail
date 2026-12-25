@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,7 +43,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
   LatLng? _me; // relevée une fois, pour me situer par rapport à la zone
   bool _locating = false;
   final _address = TextEditingController();
-  final _resultsKey = GlobalKey();
+  final _searchKey = GlobalKey(); // champ et suggestions
+  Timer? _typing; // attend une pause dans la frappe
+  int _searchId = 0; // une réponse dépassée par la suite de la frappe est ignorée
   bool _searching = false;
   List<AddressMatch> _matches = const []; // adresses proposées à l'organisateur
   String? _addressError;
@@ -62,6 +65,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _typing?.cancel();
     _address.dispose();
     super.dispose();
   }
@@ -138,46 +142,70 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
-  /// Cherche l'adresse saisie ; l'organisateur choisit ensuite parmi les résultats.
-  Future<void> _search() async {
-    final query = _address.text.trim();
-    if (_searching || query.isEmpty) return;
-    FocusScope.of(context).unfocus(); // le clavier cacherait les résultats
-    setState(() {
-      _searching = true;
-      _matches = const [];
-      _addressError = null;
-    });
-    try {
-      final found = await widget.service.addresses.search(query);
-      if (!mounted) return;
+  void _onTyped(String text) {
+    _typing?.cancel();
+    _searchId++; // ce qui est affiché ou en route ne correspond plus à la saisie
+    final enough = text.trim().length >= AddressService.minLength;
+    if (!enough || _addressError != null) {
       setState(() {
-        _matches = found;
-        if (found.isEmpty) _addressError = 'Adresse introuvable. Précise la ville ou le code postal.';
+        if (!enough) {
+          _matches = const [];
+          _searching = false;
+        }
+        _addressError = null;
       });
-    } catch (_) {
-      if (mounted) setState(() => _addressError = 'Recherche impossible, vérifie ta connexion.');
-    } finally {
-      if (mounted) {
-        setState(() => _searching = false);
-        _showResults();
-      }
     }
+    if (enough) _typing = Timer(const Duration(milliseconds: 500), _search);
   }
 
-  /// Le champ est souvent en bas de l'écran : on fait défiler jusqu'aux résultats.
+  /// Propose des adresses pour la saisie ; l'organisateur en choisit une.
+  Future<void> _search() async {
+    _typing?.cancel();
+    final query = _address.text.trim();
+    if (query.length < AddressService.minLength) return;
+    final id = ++_searchId;
+    setState(() {
+      _searching = true;
+      _addressError = null;
+    });
+    var matches = const <AddressMatch>[];
+    String? error;
+    try {
+      matches = await widget.service.addresses.search(query);
+      if (matches.isEmpty) error = 'Adresse introuvable. Ajoute la ville ou le code postal.';
+    } on TimeoutException {
+      error = 'Recherche impossible : le service ne répond pas.';
+    } on http.ClientException catch (e) {
+      error = 'Recherche impossible : ${e.message}';
+    } catch (e) {
+      error = 'Recherche impossible : $e';
+    }
+    if (!mounted || id != _searchId) return;
+    setState(() {
+      _searching = false;
+      _matches = matches;
+      _addressError = error;
+    });
+    _showResults();
+  }
+
+  /// Remonte le champ en haut de l'écran pour que les suggestions restent au-dessus du clavier.
   void _showResults() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final results = _resultsKey.currentContext;
-      if (!mounted || results == null) return;
-      Scrollable.ensureVisible(results,
-          duration: const Duration(milliseconds: 250), alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      final field = _searchKey.currentContext;
+      if (!mounted || field == null) return;
+      Scrollable.ensureVisible(field, duration: const Duration(milliseconds: 250));
     });
   }
 
   Future<void> _pick(AddressMatch match, GameZone? current) async {
     FocusScope.of(context).unfocus();
-    setState(() => _matches = const []);
+    _typing?.cancel();
+    _searchId++;
+    setState(() {
+      _matches = const [];
+      _searching = false;
+    });
     _address.text = match.label;
     await _saveZone(GameZone(lat: match.lat, lng: match.lng, radiusM: current?.radiusM ?? defaultZoneRadiusM.toDouble()));
   }
@@ -214,10 +242,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
               if (mounted) setState(() => _draggedRadius = null);
             },
           ),
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Column(key: _searchKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(
             controller: _address,
             textInputAction: TextInputAction.search,
+            onChanged: _onTyped,
             onSubmitted: (_) => _search(),
             decoration: InputDecoration(
               labelText: 'Adresse du centre',
@@ -225,16 +254,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
               suffixIcon: IconButton(
                 tooltip: 'Chercher',
                 icon: const Icon(Icons.search),
-                onPressed: _searching ? null : _search,
+                onPressed: _search,
               ),
             ),
           ),
-          Column(key: _resultsKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_searching) const LinearProgressIndicator(),
             if (_addressError != null)
               Text(_addressError!, style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center),
             for (final m in _matches)
-              ListTile(leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
+              ListTile(dense: true, leading: const Icon(Icons.place), title: Text(m.label), onTap: () => _pick(m, zone)),
             if (_matches.isNotEmpty)
               const Text('Adresses © contributeurs OpenStreetMap',
                   style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.right),

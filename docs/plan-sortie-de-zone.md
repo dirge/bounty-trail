@@ -23,8 +23,8 @@ Les zones interdites ne sont pas dans ce plan.
 
 ## PR 1 : définir la zone
 
-- **Salle d'attente :** l'organisateur saisit l'adresse du centre (recherche Nominatim,
-  OpenStreetMap) et règle le rayon au curseur.
+- **Salle d'attente :** l'organisateur saisit l'adresse du centre (suggestions Photon,
+  données OpenStreetMap) et règle le rayon au curseur.
   Tous les joueurs la voient sur une carte avant le lancement.
 - **Données :** `games/{code}.zone = { lat, lng, radiusM }`, modifiable par l'organisateur dans la
   salle d'attente seulement (`firestore.rules`, mêmes bornes que le serveur).
