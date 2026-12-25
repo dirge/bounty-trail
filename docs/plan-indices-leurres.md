@@ -29,3 +29,9 @@
 
 3 leurres (le prochain indice est faux) et 2 brouillages (un par tranche de 30 min : apparition
 figée, puis cercle agrandi de 100 m).
+
+| Question | Décision |
+|---|---|
+| Leurre et cercle serré | Le leurre le fausse aussi : cercle placé à 100 à 200 m |
+| « Le prochain indice » | Le premier achat, quel que soit le chasseur, et lui seul |
+| « Grossit de 100 m » | 100 m de diamètre en plus |

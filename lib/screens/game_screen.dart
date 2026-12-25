@@ -16,6 +16,7 @@ import '../widgets/clue_panel.dart';
 import '../widgets/distress_panel.dart';
 import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
+import '../widgets/power_panel.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
 /// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.4 §5).
@@ -62,6 +63,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   ClueShop? _bought; // réponse du dernier achat, en attendant le prochain sondage
   DateTime? _hiddenClue; // indice que le chasseur a masqué
   DateTime? _spiedAt; // fugitif : dernier achat d'indice signalé
+  bool _showPowers = false;
+  bool _powerBusy = false;
+  String? _powerError;
+  FugitivePowers? _used; // réponse de la dernière capacité, en attendant le prochain sondage
   DateTime? _leftZoneAt; // fugitif : sortie constatée par ce téléphone
   CaptureRequest? _capture; // dernière demande de capture écrite par le serveur
   DateTime? _captureSettled; // demande dont on a déjà demandé le dénouement au serveur
@@ -239,6 +244,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         widget.vibration.warning();
       }
       _bought = null;
+      _used = null;
       setState(() {
         _reveal = r;
         _error = null;
@@ -372,6 +378,33 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }
   }
 
+  FugitivePowers? get _powers => _used ?? _reveal?.powers;
+
+  Future<void> _usePower(Power power) async {
+    final decoy = power == Power.decoy;
+    final confirmed = await _confirm(
+      decoy ? 'Poser un leurre ?' : 'Brouiller la prochaine apparition ?',
+      decoy ? 'Le prochain indice acheté par un chasseur sera faux.' : 'Les chasseurs reverront ton ancien cercle, agrandi.',
+      decoy ? 'Poser' : 'Brouiller',
+      cancel: 'Annuler',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() {
+      _powerBusy = true;
+      _powerError = null;
+    });
+    try {
+      final left = await widget.service.usePower(widget.code, power);
+      if (mounted) setState(() => _used = left);
+    } on GameException catch (e) {
+      if (mounted) setState(() => _powerError = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _powerError = 'Connexion perdue, réessaie.');
+    } finally {
+      if (mounted) setState(() => _powerBusy = false);
+    }
+  }
+
   String _clueSummary(Clue c) => switch (c.type) {
         ClueType.direction => c.direction == 'immobile'
             ? 'Il n’a presque pas bougé depuis 5 min'
@@ -492,6 +525,34 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                       Positioned(top: 8, right: 8, child: _quitButton()),
                     // Toujours accessible, même sans réponse du serveur.
                     Positioned(top: 8, left: 8, child: DistressButton(busy: _distressBusy, onTrigger: _distress)),
+                    if (widget.isFugitive && _powers != null && _pendingCapture == null && !_showPowers)
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.fugitive, foregroundColor: AppColors.background),
+                          onPressed: () => setState(() {
+                            _showPowers = true;
+                            _powerError = null;
+                          }),
+                          child: const Text('Capacités'),
+                        ),
+                      ),
+                    if (widget.isFugitive && _powers != null && _pendingCapture == null && _showPowers)
+                      Positioned.fill(
+                        top: 72,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: PowerPanel(
+                            powers: _powers!,
+                            now: _now,
+                            busy: _powerBusy,
+                            error: _powerError,
+                            onUse: _usePower,
+                            onClose: () => setState(() => _showPowers = false),
+                          ),
+                        ),
+                      ),
                     if (!widget.isFugitive && _clue != null && !_showClues)
                       Positioned(left: 8, right: 8, bottom: 72, child: _clueCard(_clue!)),
                     if (!widget.isFugitive && _shop != null && !_showClues)
@@ -602,9 +663,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (since != null) return _outHeader(r, since);
     if (_revealing) {
       final left = _secondsTo(r.revealEndsAt!);
-      if (widget.isFugitive) return header('Ton cercle est visible', ring: left, danger: true);
+      if (widget.isFugitive) {
+        return r.jammed
+            ? header('Signal brouillé', ring: left, detail: 'Les chasseurs voient ton ancien cercle.')
+            : header('Ton cercle est visible', ring: left, danger: true);
+      }
       final c = r.circle;
       if (c == null) return header('Cercle indisponible', ring: left);
+      if (r.jammed) return header('Signal brouillé', ring: left, detail: 'Ancienne position, cercle agrandi.', danger: true);
       return header('Il est dans ce cercle', ring: left, detail: '${(c.radiusM * 2).round()} m de diamètre', danger: true);
     }
     final next = r.nextRevealAt;
@@ -621,14 +687,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return header('Plus aucune apparition prévue');
   }
 
-  Future<bool> _confirm(String title, String message, String action) async =>
+  Future<bool> _confirm(String title, String message, String action, {String cancel = 'Rester'}) async =>
       await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
           title: Text(title),
           content: Text(message),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Rester')),
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(cancel)),
             TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(action)),
           ],
         ),
@@ -719,6 +785,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }
     if (_revealing) {
       if (widget.isFugitive) return 'Change de direction dès que le cercle a disparu.';
+      if (r.jammed) return 'Il n’est peut-être plus là.';
       if (r.circle != null) return 'Mémorise la zone, elle va disparaître.';
       return r.reason == 'stale-position'
           ? "Le fugitif n'a pas envoyé sa position depuis plus de 3 min (appli en arrière-plan, écran verrouillé ou GPS coupé ?)."

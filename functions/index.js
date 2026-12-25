@@ -15,6 +15,7 @@ const signal = require('./signal');
 const zone = require('./zone');
 const { prizePct } = require('./prize');
 const clues = require('./clues');
+const powers = require('./powers');
 
 initializeApp();
 const db = getFirestore();
@@ -52,6 +53,7 @@ const zoneRefOf = (ref) => ref.collection('server').doc('zone');
 // Aucune règle ne les ouvre aux clients (voir firestore.rules).
 const trailRefOf = (ref) => ref.collection('server').doc('trail');
 const countRefOf = (ref) => ref.collection('server').doc('clues');
+const powersRefOf = (ref) => ref.collection('server').doc('powers'); // leurres et brouillages
 const walletRefOf = (ref, uid) => ref.collection('wallets').doc(uid);
 
 // Signal et sorties de zone à nowMs, à partir de la dernière position (null s'il n'en a envoyé
@@ -223,11 +225,12 @@ exports.buyClue = onCall(opts, async (request) => {
       throw new HttpsError('failed-precondition', 'La chasse est terminée.');
     }
     const elapsedMs = nowMs - game.startedAt.toMillis();
-    const [walletSnap, posSnap, trailSnap, countSnap] = await Promise.all([
+    const [walletSnap, posSnap, trailSnap, countSnap, powersSnap] = await Promise.all([
       tx.get(walletRefOf(ref, uid)),
       tx.get(ref.collection('positions').doc(game.fugitiveUid)),
       tx.get(trailRefOf(ref)),
       tx.get(countRefOf(ref)),
+      tx.get(powersRefOf(ref)),
     ]);
     const wallet = walletSnap.exists ? walletSnap.data() : {};
     const refused = clues.refusal(type, { wallet, elapsedMs, nowMs, cfg });
@@ -238,6 +241,8 @@ exports.buyClue = onCall(opts, async (request) => {
     }
 
     const clue = { type, at: nowMs };
+    // Leurre posé : cet achat, et lui seul, est faussé. Le chasseur n'en sait rien.
+    const decoyed = !!(powersSnap.exists && powersSnap.data().armed);
     // Cercle figé tant que le fugitif est dedans : des cercles renouvelés à chaque achat
     // permettraient, superposés, de retrouver sa position.
     let fresh = null;
@@ -252,11 +257,17 @@ exports.buyClue = onCall(opts, async (request) => {
     if (type === 'direction') {
       clue.direction = clues.direction(trailSnap.exists ? trailSnap.data().points : [], nowMs);
       if (!clue.direction) throw new HttpsError('failed-precondition', 'Pas encore assez de recul pour donner une direction.');
+      if (decoyed) clue.direction = powers.falseDirection(clue.direction);
     } else if (type === 'hotZone') {
       clue.circle = publicCircle(await frozen('clue-hot', schedule.diameterAt(elapsedMs, cfg)));
       clue.half = clues.halfOf(pos, clue.circle, Math.random() < 0.5);
+      if (decoyed) clue.half = powers.falseHalf(clue.half);
     } else {
-      clue.circle = publicCircle(await frozen('clue-close', 2 * clues.CLOSE_RADIUS_M));
+      // Faux cercle jamais enregistré : le suivant sera de nouveau juste.
+      const at = decoyed ? powers.falsePosition(pos) : null;
+      clue.circle = publicCircle(at
+        ? schedule.makeCircle(at.lat, at.lng, 2 * clues.CLOSE_RADIUS_M)
+        : await frozen('clue-close', 2 * clues.CLOSE_RADIUS_M));
       clue.expiresAt = nowMs + clues.CLOSE_VISIBLE_MS;
     }
 
@@ -267,10 +278,76 @@ exports.buyClue = onCall(opts, async (request) => {
     };
     if (fresh) tx.set(...fresh);
     tx.set(walletRefOf(ref, uid), next);
+    if (decoyed) tx.update(powersRefOf(ref), { armed: false });
     tx.set(countRefOf(ref), { bought: ((countSnap.exists && countSnap.data().bought) || 0) + 1 });
     return shopOf(next, elapsedMs, nowMs, cfg);
   });
 });
+
+// Le fugitif pose un leurre ou brouille la prochaine apparition (règles v0.8 §7).
+exports.usePower = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const power = request.data.power;
+  if (power !== 'decoy' && power !== 'jam') throw new HttpsError('invalid-argument', 'Capacité inconnue.');
+  const nowMs = Date.now();
+  await settleDue(ref, nowMs);
+  return db.runTransaction(async (tx) => {
+    const game = (await tx.get(ref)).data();
+    if (!game || game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    if (uid !== game.fugitiveUid) throw new HttpsError('permission-denied', 'Réservé au fugitif.');
+    const cfg = schedule.configOf(game);
+    const startedAtMs = game.startedAt.toMillis();
+    const st = schedule.state(startedAtMs, nowMs, cfg);
+    if (st.phase === 'over') throw new HttpsError('failed-precondition', 'La chasse est terminée.');
+    const snap = await tx.get(powersRefOf(ref));
+    const state = snap.exists ? snap.data() : {};
+    let next;
+    if (power === 'decoy') {
+      const refused = powers.decoyRefusal(state);
+      if (refused) throw new HttpsError('failed-precondition', refused);
+      next = { ...state, decoys: (state.decoys || 0) + 1, armed: true };
+    } else {
+      const index = st.nextRevealAt ? schedule.revealOffsets(cfg).indexOf(st.nextRevealAt - startedAtMs) : null;
+      const refused = powers.jamRefusal(state, { startedAtMs, nowMs, nextIndex: index });
+      if (refused) throw new HttpsError('failed-precondition', refused);
+      // Hors zone ou sans signal, les apparitions sont remplacées : le brouillage serait perdu.
+      const f = await readFugitive((r) => tx.get(r), ref, game, nowMs);
+      if (f.signal.currentMs || f.zone.currentMs > zone.GRACE_MS) {
+        throw new HttpsError('failed-precondition', 'Impossible hors de la zone ou sans signal.');
+      }
+      if (!(await circleBefore(tx, ref, index))) {
+        throw new HttpsError('failed-precondition', 'Aucun cercle à répéter pour le moment.');
+      }
+      next = { ...state, jams: [...(state.jams || []), { atMs: nowMs, index }] };
+    }
+    tx.set(powersRefOf(ref), next);
+    return powers.summary(next, { startedAtMs, nowMs });
+  });
+});
+
+// Dernier cercle d'apparition montré avant `index`, ou null.
+async function circleBefore(tx, ref, index) {
+  for (let i = index - 1; i >= 0; i--) {
+    const snap = await tx.get(ref.collection('reveals').doc(String(i)));
+    if (snap.exists) return snap.data();
+  }
+  return null;
+}
+
+// Apparition brouillée : le cercle précédent, figé au même endroit, agrandi de 100 m de diamètre.
+async function jammedCircle(ref, index) {
+  const revealRef = ref.collection('reveals').doc(String(index));
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(revealRef);
+    if (existing.exists) return existing.data();
+    const previous = await circleBefore(tx, ref, index);
+    if (!previous) return null;
+    const c = { lat: previous.lat, lng: previous.lng, radiusM: previous.radiusM + powers.JAM_GROWTH_M };
+    tx.set(revealRef, c);
+    return c;
+  });
+}
 
 // Seule porte d'accès au cercle du fugitif. Un chasseur n'obtient le cercle que
 // pendant une fenêtre d'apparition, en continu quand le fugitif est hors zone depuis plus de
@@ -319,7 +396,8 @@ exports.getReveal = onCall(opts, async (request) => {
 
   // Le fugitif apprend qu'un indice a été acheté, sans savoir lequel ni par qui.
   if (isFugitive) {
-    const count = await countRefOf(ref).get();
+    const [count, state] = await Promise.all([countRefOf(ref).get(), powersRefOf(ref).get()]);
+    base.powers = powers.summary(state.exists ? state.data() : {}, { startedAtMs: game.startedAt.toMillis(), nowMs: now });
     base.cluesBought = count.exists ? count.data().bought : 0;
   } else {
     const wallet = await walletRefOf(ref, uid).get();
@@ -345,7 +423,15 @@ exports.getReveal = onCall(opts, async (request) => {
   if (!st.current) return { ...base, circle: null };
   base.revealStartsAt = st.current.startsAt;
   base.revealEndsAt = st.current.endsAt;
+  const powersSnap = await powersRefOf(ref).get();
+  const jammed = powers.isJammed(powersSnap.data(), st.current.index);
+  if (jammed) base.jammed = true;
   if (isFugitive) return { ...base, circle: null };
+  if (jammed) {
+    const c = await jammedCircle(ref, st.current.index);
+    if (c) return { ...base, circle: publicCircle(c) };
+    delete base.jammed;
+  }
 
   const circle = await frozenCircle(ref, String(st.current.index), async (tx) => {
     const posSnap = await tx.get(ref.collection('positions').doc(game.fugitiveUid));

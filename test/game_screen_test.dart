@@ -314,4 +314,39 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('fugitif : un leurre est posé après confirmation', (tester) async {
+    final service = _FixedService(Reveal(phase: 'hunt', powers: const FugitivePowers(decoysLeft: 3, jamsLeft: 2)));
+    await open(tester, service.reveal, fugitive: true, service: service);
+    await tester.pump();
+    await tester.tap(find.text('Capacités'));
+    await tester.pump();
+    expect(find.text('Leurre (3)'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Poser'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    await tester.tap(find.text('Annuler'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Leurre (3)'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Poser'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.widgetWithText(TextButton, 'Poser'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Leurre (2)'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Posé'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('apparition brouillée annoncée au chasseur', (tester) async {
+    final reveal = Reveal(
+      phase: 'hunt',
+      jammed: true,
+      circle: Circle(lat: 48.857, lng: 2.353, radiusM: 200),
+      revealEndsAt: DateTime.now().add(const Duration(seconds: 20)),
+    );
+    await open(tester, reveal, fugitive: false);
+    await tester.pump();
+    expect(find.text('Signal brouillé'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }

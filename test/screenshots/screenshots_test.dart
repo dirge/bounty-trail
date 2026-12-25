@@ -137,6 +137,9 @@ void main() {
     await _shoot(tester, key, '9b-indices-zone-chaude');
     await game('6-partie-terminee', const Duration(minutes: 90), phase: 'over');
     await game('8-fugitif-alerte', const Duration(seconds: 20), fugitive: true);
+    await tester.tap(find.text('Capacités'));
+    await tester.pump();
+    await _shoot(tester, key, '10-capacites');
 
     // Démonter pour arrêter les timers.
     await tester.pumpWidget(const SizedBox());
