@@ -16,6 +16,7 @@ import '../widgets/clue_panel.dart';
 import '../widgets/distress_panel.dart';
 import '../widgets/game_panels.dart';
 import '../widgets/hunt_map.dart';
+import '../widgets/location_disclosure.dart';
 import '../widgets/power_panel.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
@@ -750,6 +751,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               : 'Serveur : cercle toutes les ${r.revealEveryMin} min, chasse de ${r.huntMin} min',
       actionLabel: blocked ? access.actionLabel : null,
       onAction: () async {
+        if (access != LocationAccess.serviceOff && !await showLocationDisclosure(context)) return;
         await _location.fix(access!);
         await _checkTracking();
       },

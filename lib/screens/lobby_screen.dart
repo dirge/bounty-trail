@@ -12,6 +12,7 @@ import '../services/location_service.dart';
 import '../theme.dart';
 import '../widgets/background_setup.dart';
 import '../widgets/hunt_map.dart';
+import '../widgets/location_disclosure.dart';
 import 'game_screen.dart';
 
 /// Salle d'attente, puis partie en cours. C'est ici qu'on vérifie le GPS et les réglages
@@ -71,6 +72,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   Future<void> _setup() async {
+    if (!await _disclose()) {
+      await _check();
+      return;
+    }
     try {
       await _location.ensureAccess();
     } catch (_) {
@@ -78,6 +83,21 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
     await _check();
     if (_access == LocationAccess.granted) await _setupBackground();
+  }
+
+  /// Avant de demander une autorisation de position qui manque, on explique l'usage qui en
+  /// est fait. False : le joueur remet à plus tard, on ne demande rien.
+  Future<bool> _disclose() async {
+    try {
+      final access = await _location.checkAccess();
+      final missing = access == LocationAccess.denied ||
+          access == LocationAccess.deniedForever ||
+          !(await _location.backgroundStatus()).always;
+      if (!missing) return true;
+    } catch (_) {
+      // État inconnu : dans le doute, on explique.
+    }
+    return mounted && await showLocationDisclosure(context);
   }
 
   Future<void> _loadLaunchTip() async {
@@ -398,6 +418,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
         const SizedBox(height: 8),
         FilledButton(
           onPressed: () async {
+            // Couper la localisation n'est pas une autorisation : rien à expliquer.
+            if (access != LocationAccess.serviceOff && !await _disclose()) return;
             await _location.fix(access);
             await _check();
           },
@@ -411,7 +433,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: _setupBackground, child: const Text('Terminer les réglages')),
+        OutlinedButton(
+          onPressed: () async {
+            if (await _disclose()) await _setupBackground();
+          },
+          child: const Text('Terminer les réglages'),
+        ),
         const SizedBox(height: 16),
       ],
       if (_launchTip) ...[
