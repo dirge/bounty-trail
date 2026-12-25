@@ -7,6 +7,8 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const account = require('./account');
+const retention = require('./retention');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { getMessaging } = require('firebase-admin/messaging');
 const distress = require('./distress');
 const schedule = require('./schedule');
@@ -684,3 +686,36 @@ exports.deleteAccount = onCall(opts, async (request) => {
 
 // Compte supprimé à la main dans la console (demande reçue par la page web) : mêmes effacements.
 exports.purgeDeletedAccount = functionsV1.region('europe-west1').auth.user().onDelete((user) => purge(user.uid));
+
+// Efface positions, historique, cercles, achats, alertes et jetons d'une partie finie, ainsi que
+// sa zone (une adresse). Restent les joueurs et le résultat.
+async function purgeGame(ref) {
+  await Promise.all(['positions', 'server', 'reveals', 'wallets', 'alerts', 'tokens']
+    .map((name) => db.recursiveDelete(ref.collection(name))));
+  await ref.update({ purged: true, zone: FieldValue.delete() });
+}
+
+exports.purgeEndedGame = onDocumentWritten({ ...opts, document: 'games/{code}' }, async (event) => {
+  const { before, after } = event.data;
+  if (retention.purgeAtEnd(before.data(), after.data())) await purgeGame(after.ref);
+});
+
+// Toutes les heures : clôt les parties que plus personne n'interroge, et efface ce qui doit
+// l'être (parties après une alerte, ou effacement manqué).
+exports.sweepGames = onSchedule({ ...opts, schedule: 'every 60 minutes' }, async () => {
+  for (const ref of await db.collection('games').listDocuments()) {
+    try {
+      const game = (await ref.get()).data();
+      if (!game) continue;
+      const nowMs = Date.now();
+      const huntEndsAtMs = game.startedAt ? huntEndsAtOf(game) : 0;
+      const endedAtMs = game.result ? game.result.endedAt.toMillis() : 0;
+      const action = retention.sweepAction(game, { nowMs, huntEndsAtMs, endedAtMs });
+      // La clôture déclenche purgeEndedGame.
+      if (action === 'close' && !(await settleDue(ref, nowMs))) await settleTimeUp(ref, nowMs, huntEndsAtMs);
+      if (action === 'purge') await purgeGame(ref);
+    } catch (e) {
+      console.error(`Partie ${ref.id} non traitée`, e);
+    }
+  }
+});
