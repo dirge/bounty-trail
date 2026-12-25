@@ -37,6 +37,12 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // L'analyse « vitale » du build de publication plante sur firebase_core (bogue de lint,
+        // NoSuchMethodError). `flutter analyze` reste exécuté avant chaque build.
+        checkReleaseBuilds = false
+    }
+
     signingConfigs {
         if (keyPropertiesFile.exists()) {
             create("release") {
