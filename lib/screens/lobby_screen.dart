@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../profile.dart';
@@ -8,6 +9,7 @@ import '../services/game_service.dart';
 import '../services/location_service.dart';
 import '../theme.dart';
 import '../widgets/background_setup.dart';
+import '../widgets/hunt_map.dart';
 import 'game_screen.dart';
 
 /// Salle d'attente, puis partie en cours. C'est ici qu'on vérifie le GPS et les réglages
@@ -36,6 +38,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
   String? _gpsError;
   bool _checking = false;
   bool _starting = false;
+  LatLng? _me; // relevée une fois, pour me situer par rapport à la zone
+  bool _locating = false;
+  bool _placing = false; // organisateur : placement de la zone en cours
+  double? _draggedRadius; // curseur en cours de réglage
   Timer? _timer;
 
   @override
@@ -90,6 +96,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         });
       }
       final ready = access == LocationAccess.granted;
+      if (ready && _me == null) unawaited(_locate());
       if (ready != _sentReady) {
         await widget.service.setGpsReady(widget.code, ready);
         _sentReady = ready;
@@ -100,6 +107,86 @@ class _LobbyScreenState extends State<LobbyScreen> {
     } finally {
       _checking = false;
     }
+  }
+
+  Future<LatLng?> _locate() async {
+    if (_locating) return _me;
+    _locating = true;
+    try {
+      final p = await _location.current();
+      if (mounted) setState(() => _me = LatLng(p.latitude, p.longitude));
+    } catch (_) {
+      // Pas de position pour l'instant : la carte s'affiche sans moi.
+    } finally {
+      _locating = false;
+    }
+    return _me;
+  }
+
+  Future<void> _saveZone(GameZone zone) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.service.setZone(widget.code, zone);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("La zone n'a pas pu être enregistrée, réessaie.")));
+    }
+  }
+
+  /// Centre la zone sur la position actuelle de l'organisateur.
+  Future<void> _centerZone(GameZone? current) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _placing = true);
+    try {
+      final p = await _location.current();
+      if (!mounted) return;
+      setState(() => _me = LatLng(p.latitude, p.longitude));
+      await _saveZone(GameZone(lat: p.latitude, lng: p.longitude, radiusM: current?.radiusM ?? defaultZoneRadiusM.toDouble()));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Position introuvable, réessaie dehors.')));
+    } finally {
+      if (mounted) setState(() => _placing = false);
+    }
+  }
+
+  List<Widget> _zoneSection(GameZone? zone, {required bool isHost}) {
+    final radius = _draggedRadius ?? zone?.radiusM ?? defaultZoneRadiusM.toDouble();
+    final shown = zone == null ? null : GameZone(lat: zone.lat, lng: zone.lng, radiusM: radius);
+    return [
+      Text(
+        shown == null
+            ? (isHost ? 'Zone de jeu : à définir depuis le milieu du terrain.' : "L'organisateur n'a pas encore défini la zone de jeu.")
+            : 'Zone de jeu : ${radius.round()} m de rayon',
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 8),
+      if (shown != null) ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(height: 220, child: HuntMap(zone: shown, me: _me, overview: true)),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (isHost) ...[
+        if (zone != null)
+          Slider(
+            value: radius,
+            min: zoneRadiusRange.$1.toDouble(),
+            max: zoneRadiusRange.$2.toDouble(),
+            divisions: (zoneRadiusRange.$2 - zoneRadiusRange.$1) ~/ 50,
+            label: '${radius.round()} m',
+            onChanged: (v) => setState(() => _draggedRadius = v),
+            onChangeEnd: (v) async {
+              await _saveZone(GameZone(lat: zone.lat, lng: zone.lng, radiusM: v));
+              if (mounted) setState(() => _draggedRadius = null);
+            },
+          ),
+        OutlinedButton(
+          onPressed: _placing || _access != LocationAccess.granted ? null : () => _centerZone(zone),
+          child: Text(zone == null ? 'Centrer la zone sur moi' : 'Recentrer la zone sur moi'),
+        ),
+      ],
+      const SizedBox(height: 16),
+    ];
   }
 
   Future<void> _start() async {
@@ -196,6 +283,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
               ),
             const SizedBox(height: 16),
             ..._myPhone(),
+            ..._zoneSection(game.zone, isHost: isHost),
             if (isHost) ...[
               if (waiting.isNotEmpty)
                 Padding(
@@ -203,7 +291,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   child: Text('En attente du GPS de : ${waiting.join(', ')}', textAlign: TextAlign.center),
                 ),
               FilledButton(
-                onPressed: !_starting && game.fugitiveUid != null && players.length >= 2 && waiting.isEmpty ? _start : null,
+                onPressed: !_starting && game.zone != null && game.fugitiveUid != null && players.length >= 2 && waiting.isEmpty ? _start : null,
                 child: const Text('Lancer la partie'),
               ),
               const SizedBox(height: 12),

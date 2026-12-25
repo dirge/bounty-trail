@@ -79,11 +79,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await _shoot(tester, key, '2-salle-attente');
 
+    await tester.scrollUntilVisible(find.text('Centrer la zone sur moi'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Centrer la zone sur moi'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await _shoot(tester, key, '2b-salle-attente-zone');
+    await tester.scrollUntilVisible(find.text('Alice'), -200, scrollable: find.byType(Scrollable).first);
+
     // Choisir Alice comme fugitive (Toi = chasseur), puis lancer.
     await tester.tap(find.text('Alice'));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500)); // fin de l'animation du bouton
     await _shoot(tester, key, '3-salle-attente-fugitif-choisi');
+    await tester.scrollUntilVisible(find.text('Lancer la partie'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Lancer la partie'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

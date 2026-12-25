@@ -31,6 +31,10 @@ class _Service extends PreviewGameService {
   int polls = 0;
   int sent = 0;
   bool offline = false;
+  final zones = <GameZone>[];
+
+  @override
+  Future<void> setZone(String code, GameZone zone) async => zones.add(zone);
 
   @override
   Stream<Game?> watchGame(String code) => games.stream;
@@ -57,9 +61,14 @@ void main() {
 
   Future<void> close(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 
-  Game game(String status) => Game(code: 'DEMO', hostUid: 'me', fugitiveUid: 'alice', status: status);
+  const zone = GameZone(lat: 48.8566, lng: 2.3522, radiusM: 750);
+  Game game(String status, {GameZone? zone = zone, String hostUid = 'me'}) =>
+      Game(code: 'DEMO', hostUid: hostUid, fugitiveUid: 'alice', status: status, zone: zone);
 
   testWidgets('le lancement attend que le GPS soit actif', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final service = _Service();
     final location = _Location()..access = LocationAccess.serviceOff;
     await show(tester, LobbyScreen(service: service, code: 'DEMO', location: location));
@@ -80,6 +89,52 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(start().onPressed, isNull);
+    await close(tester);
+  });
+
+  testWidgets("l'organisateur place la zone ; sans elle, pas de lancement", (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _Service();
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: _Location()));
+    service.games.add(game('lobby', zone: null));
+    await tester.pump();
+    await tester.pump();
+    FilledButton start() => tester.widget(find.widgetWithText(FilledButton, 'Lancer la partie'));
+    expect(start().onPressed, isNull);
+    expect(find.byType(HuntMap), findsNothing);
+
+    await tester.tap(find.text('Centrer la zone sur moi'));
+    await tester.pump();
+    expect(service.zones.single.radiusM, defaultZoneRadiusM);
+    expect(service.zones.single.lat, closeTo(48.8566, 1e-9));
+
+    service.games.add(game('lobby', zone: service.zones.single));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Zone de jeu : 750 m de rayon'), findsOneWidget);
+    expect(find.byType(HuntMap), findsOneWidget);
+    expect(start().onPressed, isNotNull);
+
+    await tester.drag(find.byType(Slider), const Offset(400, 0));
+    await tester.pump();
+    expect(service.zones.last.radiusM, zoneRadiusRange.$2);
+    await close(tester);
+  });
+
+  testWidgets("un invité voit la zone sans pouvoir la changer", (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _Service();
+    await show(tester, LobbyScreen(service: service, code: 'DEMO', location: _Location()));
+    service.games.add(game('lobby', hostUid: 'alice'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(HuntMap), findsOneWidget);
+    expect(find.byType(Slider), findsNothing);
+    expect(find.textContaining('zone sur moi'), findsNothing);
     await close(tester);
   });
 

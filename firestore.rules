@@ -24,6 +24,14 @@ service cloud.firestore {
       allow delete: if signedIn() && uid == request.auth.uid;
     }
 
+    // Zone de jeu : un cercle. Bornes identiques à functions/zone.js.
+    function validZone(z) {
+      return z.keys().hasOnly(['lat', 'lng', 'radiusM'])
+        && z.lat is number && z.lat >= -90 && z.lat <= 90
+        && z.lng is number && z.lng >= -180 && z.lng <= 180
+        && z.radiusM is number && z.radiusM >= 250 && z.radiusM <= 1500;
+    }
+
     match /games/{code} {
       // Lecture d'une partie par son code seulement (pas de liste).
       allow get: if signedIn();
@@ -38,13 +46,17 @@ service cloud.firestore {
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.status == 'lobby'
         && request.resource.data.fugitiveUid == null;
-      // Seul l'organisateur change le fugitif, et seulement vers un joueur de la partie.
+      // Seul l'organisateur, et seulement dans la salle d'attente, change le fugitif
+      // (vers un joueur de la partie) ou la zone de jeu.
       allow update: if signedIn()
         && resource.data.hostUid == request.auth.uid
         && resource.data.status == 'lobby'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fugitiveUid'])
-        && (request.resource.data.fugitiveUid == null
-            || exists(/databases/$(database)/documents/games/$(code)/players/$(request.resource.data.fugitiveUid)));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fugitiveUid', 'zone'])
+        && (!('fugitiveUid' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.fugitiveUid == null
+            || exists(/databases/$(database)/documents/games/$(code)/players/$(request.resource.data.fugitiveUid)))
+        && (!('zone' in request.resource.data.diff(resource.data).affectedKeys())
+            || validZone(request.resource.data.zone));
 
       match /players/{uid} {
         // Sa propre fiche (même absente, pour savoir si on a déjà rejoint) ou celles des co-joueurs.

@@ -32,15 +32,31 @@ class CaptureRequest {
   }
 }
 
+/// Zone de jeu (règles v0.6 §10) : un cercle, visible de tous les joueurs.
+class GameZone {
+  const GameZone({required this.lat, required this.lng, required this.radiusM});
+
+  final double lat;
+  final double lng;
+  final double radiusM;
+
+  Map<String, double> toMap() => {'lat': lat, 'lng': lng, 'radiusM': radiusM};
+
+  static GameZone? fromMap(Map<String, dynamic>? m) => m == null
+      ? null
+      : GameZone(lat: (m['lat'] as num).toDouble(), lng: (m['lng'] as num).toDouble(), radiusM: (m['radiusM'] as num).toDouble());
+}
+
 /// Une partie (salle d'attente, puis en cours).
 class Game {
-  Game({required this.code, required this.hostUid, this.fugitiveUid, required this.status, this.capture});
+  Game({required this.code, required this.hostUid, this.fugitiveUid, required this.status, this.capture, this.zone});
 
   final String code;
   final String hostUid;
   final String? fugitiveUid;
   final String status;
   final CaptureRequest? capture;
+  final GameZone? zone; // null tant que l'organisateur ne l'a pas définie
 
   factory Game.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data()!;
@@ -50,6 +66,7 @@ class Game {
       fugitiveUid: d['fugitiveUid'] as String?,
       status: d['status'] as String,
       capture: CaptureRequest.fromMap(d['capture'] as Map<String, dynamic>?),
+      zone: GameZone.fromMap(d['zone'] as Map<String, dynamic>?),
     );
   }
 }
@@ -164,6 +181,10 @@ const defaultHuntMin = 90;
 const defaultRevealEveryMin = 10;
 const huntMinRange = (20, 240);
 const revealEveryMinRange = (5, 30);
+
+/// Rayon de la zone de jeu (mètres) ; mêmes bornes que functions/zone.js et firestore.rules.
+const defaultZoneRadiusM = 750;
+const zoneRadiusRange = (250, 1500);
 
 /// Accès à Firebase : connexion anonyme, création/jonction de partie, lobby.
 /// Les instances Firebase ne sont lues qu'à l'usage, pour faciliter les tests.
@@ -284,6 +305,8 @@ class GameService {
           }).toList());
 
   Future<void> setFugitive(String code, String? uid) => _game(code).update({'fugitiveUid': uid});
+
+  Future<void> setZone(String code, GameZone zone) => _game(code).update({'zone': zone.toMap()});
 
   /// Signale aux autres que la localisation de ce téléphone est active (ou ne l'est plus).
   Future<void> setGpsReady(String code, bool ready) async {
