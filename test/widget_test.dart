@@ -108,7 +108,7 @@ void main() {
     await tester.tap(find.text('Se connecter avec Google'));
     await tester.pumpAndSettle();
     expect(find.text('Toi'), findsOneWidget);
-    expect(find.byKey(const ValueKey('color-${profileColorCount - 1}')), findsOneWidget);
+    expect(find.text('Ta couleur'), findsNothing);
     expect(find.text('Créer une partie'), findsOneWidget);
 
     await tester.tap(find.text('Se déconnecter'));

@@ -59,9 +59,6 @@ class PreviewGameService extends GameService {
   Future<String> ensureSignedIn() async => _myUid;
 
   @override
-  Future<PlayerProfile?> loadProfile() async => null;
-
-  @override
   Future<void> saveProfile(PlayerProfile profile) async {}
 
   Player _me(PlayerProfile p) => Player(uid: _myUid, name: p.name, color: p.color, avatar: p.avatar, photo: p.photo);

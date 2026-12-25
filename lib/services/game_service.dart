@@ -364,14 +364,6 @@ class GameService {
 
   DocumentReference<Map<String, dynamic>> _userDoc(String uid) => _db.collection('users').doc(uid);
 
-  /// Mon profil enregistré (`users/{uid}`), ou null si je n'en ai pas encore.
-  Future<PlayerProfile?> loadProfile() async {
-    final uid = await ensureSignedIn();
-    final snap = await _userDoc(uid).get();
-    final d = snap.data();
-    return d == null ? null : PlayerProfile.fromMap(d);
-  }
-
   /// Enregistre mon profil pour les prochaines parties.
   Future<void> saveProfile(PlayerProfile profile) async {
     final uid = await ensureSignedIn();

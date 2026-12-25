@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Profil d'un joueur : nom et photo du compte Google, et couleur choisie sur l'accueil.
+/// Profil d'un joueur : nom et photo du compte Google.
 /// Il est gardé dans Firestore (`users/{uid}`), puis copié dans la fiche du joueur quand il
-/// rejoint une partie. La couleur et l'avatar sont des index dans les listes ci-dessous :
+/// rejoint une partie. La couleur affichée suit l'ordre d'arrivée dans la salle d'attente ; le
+/// champ `color` reste écrit (`firestore.rules` l'exige). Couleur et avatar sont des index :
 /// ne jamais réordonner ni retirer d'entrée, seulement en ajouter (et alors relever
 /// `profileColorCount` / `avatarCount` ici ET dans `firestore.rules`). L'avatar ne se choisit
 /// plus : son icône ne sert que si la photo manque.
@@ -67,9 +68,9 @@ const avatarCount = 8;
 
 /// Pastille ronde : la photo du joueur (à défaut son icône), cerclée de sa couleur.
 class PlayerAvatar extends StatelessWidget {
-  const PlayerAvatar({super.key, required this.color, required this.avatar, this.photo, this.radius = 20});
+  const PlayerAvatar({super.key, this.color, required this.avatar, this.photo, this.radius = 20});
 
-  final int color;
+  final int? color; // null hors d'une partie : teinte neutre
   final int avatar;
   final String? photo;
   final double radius;
@@ -77,12 +78,13 @@ class PlayerAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = photo;
+    final ring = color == null ? AppColors.line : profileColors[color! % profileColorCount];
     return CircleAvatar(
       radius: radius,
-      backgroundColor: profileColors[color % profileColorCount],
+      backgroundColor: ring,
       child: CircleAvatar(
         radius: radius - 3,
-        backgroundColor: profileColors[color % profileColorCount],
+        backgroundColor: ring,
         foregroundImage: url == null ? null : NetworkImage(url),
         // Sans réseau, l'icône reste visible.
         onForegroundImageError: url == null ? null : (_, _) {},

@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../profile.dart';
 import '../services/game_service.dart';
-import '../widgets/profile_editor.dart';
 import '../widgets/version_label.dart';
 import 'lobby_screen.dart';
 
@@ -25,7 +22,6 @@ class _HomeScreenState extends State<HomeScreen> {
   final _code = TextEditingController();
   final _huntMin = TextEditingController(text: '$defaultHuntMin');
   final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
-  int _color = 0;
   bool _busy = false;
   String? _error;
   String? _saved; // partie quittée sans la terminer (appli fermée, retour accidentel)
@@ -48,13 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _account = account;
       _checking = false;
     });
-    if (account != null) await _enter();
-  }
-
-  /// Une fois connecté : ma couleur, puis la partie restée ouverte.
-  Future<void> _enter() async {
-    unawaited(_loadProfile());
-    await _resumeOnLaunch();
+    if (account != null) await _resumeOnLaunch();
   }
 
   Future<void> _signIn() async {
@@ -69,7 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _account = account;
         _busy = false;
       });
-      await _enter();
+      await _resumeOnLaunch();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -89,7 +79,6 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _account = null;
         _saved = null;
-        _color = 0;
         _error = null;
       });
     } catch (e) {
@@ -116,15 +105,6 @@ class _HomeScreenState extends State<HomeScreen> {
         return _saved!;
       });
 
-  /// Reprend la couleur enregistrée. Sans réseau ou sans profil, on garde la première.
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await widget.service.loadProfile();
-      if (!mounted || profile == null) return;
-      setState(() => _color = profile.color);
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     _code.dispose();
@@ -142,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }) async {
     setState(() => _error = null);
     final account = _account!;
-    final profile = PlayerProfile(name: account.name, color: _color, photo: account.photo);
+    final profile = PlayerProfile(name: account.name, photo: account.photo);
     final code = await Navigator.of(context).push<String>(MaterialPageRoute(
       builder: (_) => _FormScreen(title: title, action: action, fields: fields, submit: () => submit(profile)),
     ));
@@ -262,12 +242,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 24),
               ],
               Row(children: [
-                PlayerAvatar(color: _color, avatar: 0, photo: _account!.photo, radius: 30),
+                PlayerAvatar(avatar: 0, photo: _account!.photo, radius: 30),
                 const SizedBox(width: 12),
                 Expanded(child: Text(_account!.name, style: Theme.of(context).textTheme.titleLarge)),
               ]),
-              const SizedBox(height: 16),
-              ProfileEditor(color: _color, onColor: (i) => setState(() => _color = i)),
               const SizedBox(height: 24),
               FilledButton(
                 onPressed: _busy ? null : _openCreate,
