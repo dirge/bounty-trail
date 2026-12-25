@@ -347,10 +347,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            for (final p in players)
+            // Couleur selon l'ordre d'arrivée : jamais deux joueurs de la même.
+            for (final (i, p) in players.indexed)
               Card(
                 child: ListTile(
-                  leading: PlayerAvatar(color: p.color, avatar: p.avatar, photo: p.photo),
+                  leading: PlayerAvatar(color: i, avatar: p.avatar, photo: p.photo),
                   title: Text(p.name + (p.uid == myUid ? ' (toi)' : '')),
                   subtitle: Text(
                     p.uid == game.fugitiveUid ? 'Fugitif' : 'Chasseur',
