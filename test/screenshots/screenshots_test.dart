@@ -126,6 +126,15 @@ void main() {
     }
 
     await game('5-partie-cercle-visible', const Duration(seconds: 42));
+
+    await game('9-indices', const Duration(seconds: 10));
+    await tester.tap(find.textContaining('Indices ·'));
+    await tester.pump();
+    await _shoot(tester, key, '9a-indices-liste');
+    await tester.tap(find.text('25 pts'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await _shoot(tester, key, '9b-indices-zone-chaude');
     await game('6-partie-terminee', const Duration(minutes: 90), phase: 'over');
     await game('8-fugitif-alerte', const Duration(seconds: 20), fugitive: true);
 

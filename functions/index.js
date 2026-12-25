@@ -14,6 +14,7 @@ const { atAbandon } = require('./abandon');
 const signal = require('./signal');
 const zone = require('./zone');
 const { prizePct } = require('./prize');
+const clues = require('./clues');
 
 initializeApp();
 const db = getFirestore();
@@ -47,6 +48,11 @@ function huntEndsAtOf(game) {
 
 // Sorties de zone du fugitif, hors de portée des joueurs (voir firestore.rules).
 const zoneRefOf = (ref) => ref.collection('server').doc('zone');
+// Points et indices : historique du fugitif, nombre d'achats, porte-monnaie de chaque chasseur.
+// Aucune règle ne les ouvre aux clients (voir firestore.rules).
+const trailRefOf = (ref) => ref.collection('server').doc('trail');
+const countRefOf = (ref) => ref.collection('server').doc('clues');
+const walletRefOf = (ref, uid) => ref.collection('wallets').doc(uid);
 
 // Signal et sorties de zone à nowMs, à partir de la dernière position (null s'il n'en a envoyé
 // aucune) et du suivi des sorties.
@@ -188,6 +194,84 @@ async function zoneCircle(ref, since, pos, diameterM) {
 
 const publicCircle = (c) => ({ lat: c.lat, lng: c.lng, radiusM: c.radiusM });
 
+// Points, prix et indices déjà achetés d'un chasseur, tels que l'appli les reçoit.
+function shopOf(wallet, elapsedMs, nowMs, cfg) {
+  const bought = Object.values((wallet && wallet.clues) || {}).filter((c) => !c.expiresAt || c.expiresAt > nowMs);
+  return {
+    points: clues.pointsOf(elapsedMs, wallet && wallet.spent),
+    offers: clues.offers(wallet, elapsedMs, cfg),
+    clues: bought.sort((a, b) => a.at - b.at),
+  };
+}
+
+// Achat d'un indice (règles v0.7 §6). L'indice est calculé ici : le téléphone du chasseur ne
+// reçoit jamais la position du fugitif. Rien n'est débité s'il n'y a rien à montrer.
+exports.buyClue = onCall(opts, async (request) => {
+  const uid = requireAuth(request);
+  const ref = gameRef(request.data && request.data.code);
+  const type = request.data.type;
+  const nowMs = Date.now();
+  await settleDue(ref, nowMs);
+  return db.runTransaction(async (tx) => {
+    const [gameSnap, meSnap] = await Promise.all([tx.get(ref), tx.get(ref.collection('players').doc(uid))]);
+    if (!gameSnap.exists || !meSnap.exists) throw new HttpsError('permission-denied', 'Tu ne fais pas partie de cette partie.');
+    const game = gameSnap.data();
+    if (game.status !== 'running') throw new HttpsError('failed-precondition', "La partie n'est pas en cours.");
+    if (uid === game.fugitiveUid) throw new HttpsError('permission-denied', 'Seuls les chasseurs achètent des indices.');
+    const cfg = schedule.configOf(game);
+    if (schedule.state(game.startedAt.toMillis(), nowMs, cfg).phase === 'over') {
+      throw new HttpsError('failed-precondition', 'La chasse est terminée.');
+    }
+    const elapsedMs = nowMs - game.startedAt.toMillis();
+    const [walletSnap, posSnap, trailSnap, countSnap] = await Promise.all([
+      tx.get(walletRefOf(ref, uid)),
+      tx.get(ref.collection('positions').doc(game.fugitiveUid)),
+      tx.get(trailRefOf(ref)),
+      tx.get(countRefOf(ref)),
+    ]);
+    const wallet = walletSnap.exists ? walletSnap.data() : {};
+    const refused = clues.refusal(type, { wallet, elapsedMs, nowMs, cfg });
+    if (refused) throw new HttpsError('failed-precondition', refused);
+    const pos = posSnap.exists ? posSnap.data() : null;
+    if (!pos || nowMs - pos.at.toMillis() > signal.LOST_AFTER_MS) {
+      throw new HttpsError('failed-precondition', 'Signal du fugitif perdu : aucun indice pour le moment.');
+    }
+
+    const clue = { type, at: nowMs };
+    // Cercle figé tant que le fugitif est dedans : des cercles renouvelés à chaque achat
+    // permettraient, superposés, de retrouver sa position.
+    let fresh = null;
+    const frozen = async (id, diameterM) => {
+      const circleRef = ref.collection('reveals').doc(id);
+      const existing = await tx.get(circleRef);
+      if (existing.exists && zone.distanceM(pos, existing.data()) <= existing.data().radiusM) return existing.data();
+      const circle = schedule.makeCircle(pos.lat, pos.lng, diameterM);
+      fresh = [circleRef, circle];
+      return circle;
+    };
+    if (type === 'direction') {
+      clue.direction = clues.direction(trailSnap.exists ? trailSnap.data().points : [], nowMs);
+      if (!clue.direction) throw new HttpsError('failed-precondition', 'Pas encore assez de recul pour donner une direction.');
+    } else if (type === 'hotZone') {
+      clue.circle = publicCircle(await frozen('clue-hot', schedule.diameterAt(elapsedMs, cfg)));
+      clue.half = clues.halfOf(pos, clue.circle, Math.random() < 0.5);
+    } else {
+      clue.circle = publicCircle(await frozen('clue-close', 2 * clues.CLOSE_RADIUS_M));
+      clue.expiresAt = nowMs + clues.CLOSE_VISIBLE_MS;
+    }
+
+    const next = {
+      spent: (wallet.spent || 0) + clues.costOf(type, elapsedMs, cfg),
+      last: { ...wallet.last, [type]: nowMs },
+      clues: { ...wallet.clues, [type]: clue },
+    };
+    if (fresh) tx.set(...fresh);
+    tx.set(walletRefOf(ref, uid), next);
+    tx.set(countRefOf(ref), { bought: ((countSnap.exists && countSnap.data().bought) || 0) + 1 });
+    return shopOf(next, elapsedMs, nowMs, cfg);
+  });
+});
+
 // Seule porte d'accès au cercle du fugitif. Un chasseur n'obtient le cercle que
 // pendant une fenêtre d'apparition, en continu quand le fugitif est hors zone depuis plus de
 // 60 s, ou figé sur la dernière position connue quand le signal est perdu depuis 2 minutes ; le même cercle est servi à tous les chasseurs.
@@ -233,6 +317,15 @@ exports.getReveal = onCall(opts, async (request) => {
   if (isFugitive) base.outOfZoneMs = f.zone.totalMs;
   if (f.zoneState.since && (isFugitive || exposed)) base.outOfZoneSince = f.zoneState.since;
 
+  // Le fugitif apprend qu'un indice a été acheté, sans savoir lequel ni par qui.
+  if (isFugitive) {
+    const count = await countRefOf(ref).get();
+    base.cluesBought = count.exists ? count.data().bought : 0;
+  } else {
+    const wallet = await walletRefOf(ref, uid).get();
+    base.shop = shopOf(wallet.exists ? wallet.data() : {}, now - game.startedAt.toMillis(), now, cfg);
+  }
+
   // Signal perdu : ni apparition ni indice. Au-delà de la tolérance, les chasseurs voient
   // en continu la dernière position connue, figée.
   if (sig.currentMs) {
@@ -274,7 +367,7 @@ exports.trackSignal = onDocumentWritten({ ...opts, document: 'games/{code}/posit
   await db.runTransaction(async (tx) => {
     const game = (await tx.get(ref)).data();
     if (!game || game.status !== 'running' || event.params.uid !== game.fugitiveUid) return;
-    const zoneSnap = await tx.get(zoneRefOf(ref));
+    const [zoneSnap, trailSnap] = await Promise.all([tx.get(zoneRefOf(ref)), tx.get(trailRefOf(ref))]);
     const previous = before.exists ? before.data() : null;
     const current = after.data();
     const atMs = current.at.toMillis();
@@ -293,6 +386,8 @@ exports.trackSignal = onDocumentWritten({ ...opts, document: 'games/{code}/posit
 
     if (gap.currentMs) tx.update(ref, { [`signal.gaps.${fromMs}`]: gap.currentMs });
     if (newZone !== oldZone) tx.set(zoneRefOf(ref), newZone);
+    const point = { lat: current.lat, lng: current.lng, atMs };
+    tx.set(trailRefOf(ref), { points: clues.addToTrail(trailSnap.exists ? trailSnap.data().points : [], point) });
     // Reconnexion ou retour après 5 minutes cumulées : trop tard. Une capture restée sans
     // réponse est laissée à settleDue.
     const c = game.capture;

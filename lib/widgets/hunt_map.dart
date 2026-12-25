@@ -12,12 +12,13 @@ class HuntMap extends StatefulWidget {
   /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
   static bool neutralBackground = false;
 
-  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const [], this.zone, this.overview = false});
+  const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const [], this.zone, this.overview = false, this.clue});
 
   final LatLng? me;
   final Circle? circle;
   final Color meColor;
   final GameZone? zone;
+  final Clue? clue; // indice à cercle (zone chaude ou cercle serré)
   final bool overview; // salle d'attente : carte fixe, cadrée sur toute la zone
   final List<LatLng> alerts; // joueurs en difficulté (bouton d'alerte)
 
@@ -41,6 +42,13 @@ class _HuntMapState extends State<HuntMap> {
       }
       return;
     }
+    final bought = widget.clue;
+    if (bought?.circle != null && bought!.at != old.clue?.at) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fit(bought.circle!);
+      });
+      return;
+    }
     final c = widget.circle;
     if (c != null && old.circle == null) {
       // Le cercle vient d'apparaître : on cadre dessus (et sur moi s'il est là).
@@ -53,6 +61,21 @@ class _HuntMapState extends State<HuntMap> {
     } else if (c == null && old.me == null && widget.me != null && widget.alerts.isEmpty) {
       _controller.move(widget.me!, 16);
     }
+  }
+
+  /// Contour de la moitié indiquée du cercle ; tout le cercle si [half] est null (cercle serré).
+  List<LatLng> _half(Circle c, String? half) {
+    const dist = Distance();
+    final center = LatLng(c.lat, c.lng);
+    // Caps en degrés, à partir du nord dans le sens des aiguilles d'une montre.
+    final (from, sweep) = switch (half) {
+      'nord' => (-90, 180),
+      'est' => (0, 180),
+      'sud' => (90, 180),
+      'ouest' => (180, 180),
+      _ => (0, 360),
+    };
+    return [for (var a = 0; a <= sweep; a += 10) dist.offset(center, c.radiusM, from + a > 180 ? from + a - 360 : from + a)];
   }
 
   CameraFit _zoneFit(GameZone z) {
@@ -121,6 +144,21 @@ class _HuntMapState extends State<HuntMap> {
               borderColor: AppColors.ink,
               borderStrokeWidth: 2,
             ),
+          ]),
+        if (widget.clue?.circle case final clueCircle?)
+          CircleLayer(circles: [
+            CircleMarker(
+              point: LatLng(clueCircle.lat, clueCircle.lng),
+              radius: clueCircle.radiusM,
+              useRadiusInMeter: true,
+              color: Colors.transparent,
+              borderColor: AppColors.circle,
+              borderStrokeWidth: 3,
+            ),
+          ]),
+        if (widget.clue case Clue(:final circle?, :final half))
+          PolygonLayer(polygons: [
+            Polygon(points: _half(circle, half), color: AppColors.circle.withValues(alpha: 0.4)),
           ]),
         if (c != null)
           CircleLayer(circles: [

@@ -271,4 +271,47 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  ClueShop shop({int points = 30, List<Clue> clues = const []}) => ClueShop(
+        points: points,
+        costs: const {ClueType.direction: 15, ClueType.hotZone: 25, ClueType.close: 40},
+        readyAt: {for (final t in ClueType.values) t: DateTime(0)},
+        clues: clues,
+      );
+
+  testWidgets('chasseur : achat d’un indice selon ses points', (tester) async {
+    final service = _FixedService(Reveal(phase: 'hunt', shop: shop()));
+    await open(tester, service.reveal, fugitive: false, service: service);
+    await tester.pump();
+    await tester.tap(find.text('Indices · 30 pts'));
+    await tester.pump();
+    FilledButton buy(String label) => tester.widget(find.widgetWithText(FilledButton, label));
+    expect(buy('15 pts').onPressed, isNotNull);
+    expect(buy('25 pts').onPressed, isNotNull);
+    expect(buy('40 pts').onPressed, isNull);
+    await tester.tap(find.text('15 pts'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Il se dirigeait vers le nord-est'), findsOneWidget);
+    expect(find.text('Indices · 75 pts'), findsOneWidget); // points du faux service après l’achat
+    await tester.tap(find.byTooltip('Masquer l’indice'));
+    await tester.pump();
+    expect(find.textContaining('nord-est'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('zone chaude affichée sur la carte ; cercle serré périmé masqué', (tester) async {
+    final circle = Circle(lat: 48.857, lng: 2.353, radiusM: 150);
+    final hot = Clue(type: ClueType.hotZone, at: DateTime.now(), half: 'sud', circle: circle);
+    final old = Clue(type: ClueType.close, at: DateTime.now(), circle: circle, expiresAt: DateTime.now().subtract(const Duration(seconds: 1)));
+    await open(tester, Reveal(phase: 'hunt', shop: shop(clues: [hot])), fugitive: false);
+    await tester.pump();
+    expect(find.textContaining('Il est dans la moitié sud'), findsOneWidget);
+    expect(tester.widget<HuntMap>(find.byType(HuntMap)).clue, hot);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, Reveal(phase: 'hunt', shop: shop(clues: [old])), fugitive: false);
+    await tester.pump();
+    expect(tester.widget<HuntMap>(find.byType(HuntMap)).clue, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
 }
