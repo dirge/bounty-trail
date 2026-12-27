@@ -39,7 +39,9 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 - Modifier `functions/` ou `firestore.rules` demande un redéploiement par Simon.
 
 ## Reste à faire
-Test écran verrouillé avant de fusionner la perte de signal (un fugitif honnête serait disqualifié) ; test sur téléphones de l'alerte de détresse et de sa notification ; essai de la sortie de zone sur téléphones, zones interdites, essai des indices sur téléphones, essai des leurres et brouillages, capture par QR code (le bouton + confirmation existe) ; test de Simon écran verrouillé (suivi en arrière-plan) ; build signé pour Google Play (déclaration de localisation en arrière-plan, exemption batterie).
+- **Google Play** (voir `docs/publication.md` ; le build signé fonctionne) : compte Play, envoi en test interne, SHA-1 de la clé de publication et de la clé Google Play dans Firebase et la clé API, nouveau `google-services.json`, fiche Play (déclaration de localisation en arrière-plan avec vidéo), testeurs. Tester en entier la version de publication (compactée). Risque de refus lié à `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- **Essais sur téléphones** : zone de jeu et sortie de zone, indices, leurres et brouillages, connexion Google, effacement des données.
+- **Fonctions à faire** : zones interdites, capture par QR code (le bouton + confirmation existe).
 
 ## Localisation et Google Play
 - Toute demande d'autorisation de position passe d'abord par `widgets/location_disclosure.dart` (texte exigé par Google : à mettre à jour si une nouvelle fonction utilise la position en arrière-plan).
