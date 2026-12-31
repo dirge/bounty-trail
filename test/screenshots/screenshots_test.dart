@@ -9,8 +9,6 @@ import 'package:bounty_trail/screens/game_screen.dart';
 import 'package:bounty_trail/services/preview_services.dart';
 import 'package:bounty_trail/theme.dart';
 import 'package:bounty_trail/widgets/hunt_map.dart';
-import 'dart:typed_data';
-
 import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter/services.dart';
