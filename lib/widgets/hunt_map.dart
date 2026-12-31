@@ -12,6 +12,10 @@ class HuntMap extends StatefulWidget {
   /// d'écran en CI, où le réseau n'est pas disponible ; toujours `false` dans l'appli.
   static bool neutralBackground = false;
 
+  /// Fournisseur de tuiles de remplacement, réservé aux tests de captures d'écran ; `null` dans l'appli.
+  static TileProvider? testTileProvider;
+  static String testReload = '';
+
   const HuntMap({super.key, this.me, this.circle, this.meColor = AppColors.hunter, this.alerts = const [], this.zone, this.overview = false, this.clue});
 
   final LatLng? me;
@@ -132,6 +136,9 @@ class _HuntMapState extends State<HuntMap> {
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'app.bountytrail.bounty_trail',
+              tileProvider: HuntMap.testTileProvider,
+              additionalOptions: {'r': HuntMap.testReload},
+              tileDisplay: HuntMap.testTileProvider != null ? const TileDisplay.instantaneous() : const TileDisplay.fadeIn(),
             ),
           ),
         if (z != null)
