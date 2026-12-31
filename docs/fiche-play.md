@@ -87,6 +87,6 @@ avant de filmer. Utiliser l'enregistreur d'écran d'Android.
 
 Icône 512×512, image de présentation 1024×500, au moins deux captures d'écran de téléphone.
 
-Captures de téléphone (1080×1920, PNG sans transparence) : `docs/play-store/capture-*.png`. Pour les régénérer : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin --dart-define=SCREENSHOTS_PLAY=true`. Ce sont les écrans du mode aperçu (données fictives), pas de vraies parties.
+Captures de téléphone (1080×1920, PNG sans transparence) : `docs/play-store/capture-*.png`. Pour les régénérer : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin --dart-define=SCREENSHOTS_PLAY=true --dart-define=SCREENSHOTS_MAP=true` (vraies tuiles OpenStreetMap). Ce sont les écrans du mode aperçu (données fictives), pas de vraies parties.
 
 Captures d'appareils pliables (PNG, `docs/play-store/pliable-*.png`) : déplié 1:1 (1920×1920), déplié 4:3 (1920×1440), déplié 3:4 (1440×1920) et écran extérieur plié 10:16 (1200×1920). Pour les régénérer : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin --dart-define=SCREENSHOTS_FOLD=true --dart-define=SCREENSHOTS_MAP=true` (`SCREENSHOTS_MAP` télécharge de vraies tuiles OpenStreetMap avec `curl` ; sans lui, fond neutre).
