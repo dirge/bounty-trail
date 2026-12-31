@@ -67,7 +67,7 @@ class PreviewGameService extends GameService {
   Player _me(PlayerProfile p) => Player(uid: _myUid, name: p.name, color: p.color, avatar: p.avatar, photo: p.photo);
 
   @override
-  Future<String> createGame(PlayerProfile profile, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+  Future<String> createGame(PlayerProfile profile, [GameSettings settings = const GameSettings()]) async {
     _players[0] = _me(profile);
     _status = 'lobby';
     _fugitive = null;
@@ -169,11 +169,11 @@ class PreviewGameService extends GameService {
         jamReadyAt: power == Power.jam ? DateTime.now().add(const Duration(minutes: 30)) : _powers.jamReadyAt,
       );
 
-  /// Cycle de 60 s : 30 s d'attente, puis 30 s où le cercle est affiché.
+  /// Cycle de 45 s : 30 s d'attente, puis 15 s où le cercle est affiché.
   @override
   Future<Reveal> getReveal(String code) async {
     final now = DateTime.now();
-    final t = now.difference(_startedAt).inSeconds % 60;
+    final t = now.difference(_startedAt).inSeconds % (30 + defaultRevealSec);
     final cycleStart = now.subtract(Duration(seconds: t));
     final showing = t >= 30;
     return Reveal(
@@ -184,10 +184,11 @@ class PreviewGameService extends GameService {
       powers: _fugitive == _myUid ? _powers : null,
       huntMin: defaultHuntMin,
       revealEveryMin: defaultRevealEveryMin,
+      revealSec: defaultRevealSec,
       huntEndsAt: _startedAt.add(const Duration(minutes: defaultHuntMin)),
       circle: showing && _fugitive != _myUid ? Circle(lat: _center.$1 + 0.002, lng: _center.$2 + 0.003, radiusM: 150) : null,
       nextRevealAt: showing ? null : cycleStart.add(const Duration(seconds: 30)),
-      revealEndsAt: showing ? cycleStart.add(const Duration(seconds: 60)) : null,
+      revealEndsAt: showing ? cycleStart.add(const Duration(seconds: 30 + defaultRevealSec)) : null,
     );
   }
 

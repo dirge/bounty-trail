@@ -24,6 +24,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final _code = TextEditingController();
   final _huntMin = TextEditingController(text: '$defaultHuntMin');
   final _revealEveryMin = TextEditingController(text: '$defaultRevealEveryMin');
+  final _lastRevealEveryMin = TextEditingController(text: '$defaultLastRevealEveryMin');
+  final _revealSec = TextEditingController(text: '$defaultRevealSec');
+  final _diameter1M = TextEditingController(text: '$defaultDiameter1M');
+  final _diameter2M = TextEditingController(text: '$defaultDiameter2M');
+  final _diameter3M = TextEditingController(text: '$defaultDiameter3M');
   bool _busy = false;
   String? _error;
   String? _saved; // partie quittée sans la terminer (appli fermée, retour accidentel)
@@ -134,6 +139,11 @@ class _HomeScreenState extends State<HomeScreen> {
     _code.dispose();
     _huntMin.dispose();
     _revealEveryMin.dispose();
+    _lastRevealEveryMin.dispose();
+    _revealSec.dispose();
+    _diameter1M.dispose();
+    _diameter2M.dispose();
+    _diameter3M.dispose();
     super.dispose();
   }
 
@@ -178,27 +188,24 @@ class _HomeScreenState extends State<HomeScreen> {
         action: 'Créer la partie',
         submit: _create,
         fields: [
-          TextField(
-            controller: _huntMin,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Durée de la chasse (min)',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _revealEveryMin,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Intervalle entre apparitions du cercle (min)',
-              helperText: 'Toutes les 5 min pendant le dernier quart d\'heure',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          _numberField(_huntMin, 'Durée de la chasse (min)'),
+          _numberField(_revealEveryMin, 'Intervalle entre apparitions du cercle (min)'),
+          _numberField(_lastRevealEveryMin, 'Intervalle au dernier quart d\'heure (min)'),
+          _numberField(_revealSec, 'Durée d\'une apparition (s)'),
+          _numberField(_diameter1M, 'Diamètre, première moitié (m)'),
+          _numberField(_diameter2M, 'Diamètre, seconde moitié (m)'),
+          _numberField(_diameter3M, 'Diamètre, dernier quart d\'heure (m)'),
         ],
+      );
+
+  Widget _numberField(TextEditingController controller, String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        ),
       );
 
   void _openJoin() => _start(
@@ -217,15 +224,22 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Future<String> _create(PlayerProfile profile) async {
-    final hunt = _parse(_huntMin.text, huntMinRange, 'La durée de la chasse');
-    final every = _parse(_revealEveryMin.text, revealEveryMinRange, "L'intervalle entre apparitions");
-    return widget.service.createGame(profile, huntMin: hunt, revealEveryMin: every);
+    final settings = GameSettings(
+      huntMin: _parse(_huntMin, huntMinRange, 'La durée de la chasse', 'minutes'),
+      revealEveryMin: _parse(_revealEveryMin, revealEveryMinRange, "L'intervalle entre apparitions", 'minutes'),
+      lastRevealEveryMin: _parse(_lastRevealEveryMin, lastRevealEveryMinRange, "L'intervalle au dernier quart d'heure", 'minutes'),
+      revealSec: _parse(_revealSec, revealSecRange, "La durée d'une apparition", 'secondes'),
+      diameter1M: _parse(_diameter1M, diameterMRange, 'Le diamètre de la première moitié', 'mètres'),
+      diameter2M: _parse(_diameter2M, diameterMRange, 'Le diamètre de la seconde moitié', 'mètres'),
+      diameter3M: _parse(_diameter3M, diameterMRange, "Le diamètre du dernier quart d'heure", 'mètres'),
+    );
+    return widget.service.createGame(profile, settings);
   }
 
-  int _parse(String text, (int, int) range, String label) {
-    final v = int.tryParse(text.trim());
+  int _parse(TextEditingController field, (int, int) range, String label, String unit) {
+    final v = int.tryParse(field.text.trim());
     if (v == null || v < range.$1 || v > range.$2) {
-      throw GameException('$label doit être un entier entre ${range.$1} et ${range.$2} minutes.');
+      throw GameException('$label doit être un entier entre ${range.$1} et ${range.$2} $unit.');
     }
     return v;
   }
