@@ -1,42 +1,59 @@
 'use strict';
 
-// Calendrier des apparitions du cercle (règles du jeu v0.4, section 5).
-// Valeurs de départ, à ajuster après les premiers tests.
-// Durée de la chasse et intervalle entre apparitions : saisis à la création de la partie.
-const DEFAULTS = { huntMin: 90, revealEveryMin: 10 };
-const BOUNDS = { huntMin: [20, 240], revealEveryMin: [5, 30] }; // minutes, entiers
+// Calendrier des apparitions du cercle (règles du jeu v0.11, section 5).
+// Valeurs par défaut, toutes réglables à la création de la partie. Durées entières ; diamètres
+// en mètres : première moitié, seconde moitié, dernier quart d'heure.
+const DEFAULTS = {
+  huntMin: 90, revealEveryMin: 10, lastRevealEveryMin: 3, revealSec: 15,
+  diameter1M: 300, diameter2M: 200, diameter3M: 100,
+};
+// Mêmes bornes dans firestore.rules et lib/services/game_service.dart.
+const BOUNDS = {
+  huntMin: [20, 240], revealEveryMin: [5, 30], lastRevealEveryMin: [2, 30], revealSec: [5, 60],
+  diameter1M: [50, 1000], diameter2M: [50, 1000], diameter3M: [50, 1000],
+};
 
-// Valide la config d'une partie (entiers dans les bornes). Renvoie un message d'erreur ou null.
-function validateConfig(cfg) {
+// Réglages d'une partie ; ceux qu'elle ne précise pas prennent la valeur par défaut.
+function settingsOf(game) {
+  const g = game || {};
+  return Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, g[k] === undefined ? DEFAULTS[k] : g[k]]));
+}
+
+// Valide des réglages complets (entiers dans les bornes). Renvoie un message d'erreur ou null.
+function validateConfig(settings) {
   for (const key of Object.keys(BOUNDS)) {
-    const v = cfg[key];
+    const v = settings[key];
     const [lo, hi] = BOUNDS[key];
     if (!Number.isInteger(v) || v < lo || v > hi) return `${key} doit être un entier entre ${lo} et ${hi}.`;
   }
   return null;
 }
 
-// Config en ms d'une partie ; les parties anciennes sans paramètres prennent les valeurs par défaut.
+// Config d'une partie, durées en ms.
 function configOf(game) {
-  const g = game || {};
-  const huntMin = g.huntMin === undefined ? DEFAULTS.huntMin : g.huntMin;
-  const revealEveryMin = g.revealEveryMin === undefined ? DEFAULTS.revealEveryMin : g.revealEveryMin;
-  const err = validateConfig({ huntMin, revealEveryMin });
+  const s = settingsOf(game);
+  const err = validateConfig(s);
   if (err) throw new Error(err);
-  const huntMs = huntMin * MIN;
-  return { huntMs, revealEveryMs: revealEveryMin * MIN, lastQuarterMs: Math.min(LAST_QUARTER_MS, huntMs / 3) };
+  const huntMs = s.huntMin * MIN;
+  return {
+    huntMs,
+    revealEveryMs: s.revealEveryMin * MIN,
+    lastRevealEveryMs: s.lastRevealEveryMin * MIN,
+    revealMs: s.revealSec * 1000,
+    diametersM: [s.diameter1M, s.diameter2M, s.diameter3M],
+    lastQuarterMs: Math.min(LAST_QUARTER_MS, huntMs / 3),
+  };
 }
 
 const MIN = 60 * 1000;
 const LAST_QUARTER_MS = 15 * MIN; // plafonné au tiers de la chasse si elle est courte
-const REVEAL_EVERY_LAST_MS = 5 * MIN;
-const REVEAL_WINDOW_MS = 30 * 1000; // durée d'affichage du cercle
 
-// Diamètre du cercle : ~300 m au début, 250 m à mi-partie, 150 m le dernier quart d'heure.
+// Diamètre du cercle selon le temps de chasse écoulé.
 function diameterAt(huntElapsedMs, cfg = configOf()) {
-  if (huntElapsedMs >= cfg.huntMs - cfg.lastQuarterMs) return 150;
-  if (huntElapsedMs >= cfg.huntMs / 2) return 250;
-  return 300;
+  const [first, second, last] = cfg.diametersM;
+  if (huntElapsedMs >= cfg.huntMs - cfg.lastQuarterMs) return last;
+  if (huntElapsedMs >= cfg.huntMs / 2) return second;
+  return first;
 }
 
 // Instants d'apparition, en ms depuis le lancement de la partie.
@@ -45,7 +62,7 @@ function revealOffsets(cfg = configOf()) {
   const lastQuarterStart = cfg.huntMs - cfg.lastQuarterMs;
   let t = 0;
   for (; t < lastQuarterStart; t += cfg.revealEveryMs) out.push(t);
-  for (t = lastQuarterStart; t < cfg.huntMs; t += REVEAL_EVERY_LAST_MS) out.push(t);
+  for (t = lastQuarterStart; t < cfg.huntMs; t += cfg.lastRevealEveryMs) out.push(t);
   return out;
 }
 
@@ -60,8 +77,8 @@ function state(startedAtMs, nowMs, cfg = configOf()) {
   let nextRevealAt = null;
   offsets.forEach((off, index) => {
     const startsAt = huntStart + off;
-    if (nowMs >= startsAt && nowMs < startsAt + REVEAL_WINDOW_MS) {
-      current = { index, startsAt, endsAt: startsAt + REVEAL_WINDOW_MS, diameterM: diameterAt(off, cfg) };
+    if (nowMs >= startsAt && nowMs < startsAt + cfg.revealMs) {
+      current = { index, startsAt, endsAt: startsAt + cfg.revealMs, diameterM: diameterAt(off, cfg) };
     } else if (startsAt > nowMs && nextRevealAt === null) {
       nextRevealAt = startsAt;
     }
@@ -81,6 +98,6 @@ function makeCircle(lat, lng, diameterM, rand = Math.random) {
 }
 
 module.exports = {
-  state, makeCircle, diameterAt, revealOffsets, validateConfig, configOf,
-  DEFAULTS, BOUNDS, REVEAL_WINDOW_MS,
+  state, makeCircle, diameterAt, revealOffsets, settingsOf, validateConfig, configOf,
+  DEFAULTS, BOUNDS,
 };

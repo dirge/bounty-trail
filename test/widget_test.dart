@@ -96,6 +96,35 @@ void main() {
     expect(find.text('Le code a 4 lettres.'), findsOneWidget);
   });
 
+  testWidgets('la création propose les valeurs par défaut et envoie celles saisies', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _RecordingService();
+    await tester.pumpWidget(BountyTrailApp(service: service));
+    await tester.pump();
+    await tester.tap(find.text('Créer une partie'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    expect(tester.widgetList<TextField>(fields).map((f) => f.controller!.text), ['90', '10', '3', '15', '300', '200', '100']);
+    await tester.enterText(fields.at(3), '61');
+    await tester.tap(find.text('Créer la partie'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('entre 5 et 60 secondes'), findsOneWidget);
+    expect(service.settings, isNull);
+
+    await tester.enterText(fields.at(3), '20');
+    await tester.enterText(fields.at(6), '80');
+    await tester.tap(find.text('Créer la partie'));
+    await tester.pumpAndSettle();
+    expect(service.settings!.toMap(), {
+      ...const GameSettings().toMap(),
+      'revealSec': 20,
+      'diameter3M': 80,
+    });
+  });
+
   testWidgets("sans compte, l'accueil ne propose que la connexion Google", (tester) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
@@ -143,4 +172,14 @@ void main() {
     expect(PlayerProfile.shortName('Jean-Christophe de la Fontaine').length, lessThanOrEqualTo(20));
     expect(PlayerProfile.shortName(null), 'Joueur');
   });
+}
+
+class _RecordingService extends PreviewGameService {
+  GameSettings? settings;
+
+  @override
+  Future<String> createGame(PlayerProfile profile, [GameSettings settings = const GameSettings()]) {
+    this.settings = settings;
+    return super.createGame(profile, settings);
+  }
 }

@@ -151,10 +151,7 @@ exports.startGame = onCall(opts, async (request) => {
     const game = snap.data();
     if (game.hostUid !== uid) throw new HttpsError('permission-denied', "Seul l'organisateur lance la partie.");
     if (game.status !== 'lobby') throw new HttpsError('failed-precondition', 'Partie déjà lancée.');
-    const cfgErr = schedule.validateConfig({
-      huntMin: game.huntMin === undefined ? schedule.DEFAULTS.huntMin : game.huntMin,
-      revealEveryMin: game.revealEveryMin === undefined ? schedule.DEFAULTS.revealEveryMin : game.revealEveryMin,
-    });
+    const cfgErr = schedule.validateConfig(schedule.settingsOf(game));
     if (cfgErr) throw new HttpsError('failed-precondition', cfgErr);
     const zoneErr = zone.validateZone(game.zone);
     if (zoneErr) throw new HttpsError('failed-precondition', zoneErr);
@@ -381,7 +378,7 @@ exports.getReveal = onCall(opts, async (request) => {
     now,
     nextRevealAt: st.nextRevealAt || null,
     huntEndsAt: st.huntEndsAt,
-    config: { huntMin: cfg.huntMs / 60000, revealEveryMin: cfg.revealEveryMs / 60000 },
+    config: schedule.settingsOf(game),
   };
   // Fin de partie : déjà enregistrée, ou le temps vient de s'écouler (le premier appel
   // qui le constate l'enregistre). Plus aucun cercle n'est servi.

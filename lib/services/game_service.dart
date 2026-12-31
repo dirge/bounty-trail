@@ -167,7 +167,7 @@ class FugitivePowers {
 /// Réponse de getReveal : calendrier des apparitions et, pendant une apparition,
 /// le cercle (jamais pour le fugitif).
 class Reveal {
-  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle, this.shop, this.cluesBought = 0, this.powers, this.jammed = false});
+  Reveal({required this.phase, this.circle, this.nextRevealAt, this.revealEndsAt, this.huntEndsAt, this.reason, this.serverNow, this.huntMin, this.revealEveryMin, this.revealSec, this.result, this.prizePct = 100, this.signalLostMs = 0, this.signalLostSince, this.lastKnown, this.lastKnownAt, this.outOfZoneSince, this.outOfZoneMs = 0, this.zoneCircle, this.shop, this.cluesBought = 0, this.powers, this.jammed = false});
 
   final String phase; // hunt | over
   final GameResult? result; // issue de la partie, quand phase == over (null = serveur pas à jour)
@@ -178,6 +178,7 @@ class Reveal {
   final String? reason; // no-position | stale-position quand le cercle n'a pas pu être fabriqué
   final int? huntMin; // paramètres réellement appliqués par le serveur (null = serveur pas à jour)
   final int? revealEveryMin;
+  final int? revealSec; // durée d'une apparition
   final DateTime? serverNow; // horloge du serveur au moment de la réponse
   // Perte de signal du fugitif (règles v0.6 §9).
   final int prizePct; // ce qui reste de la prime après les pénalités
@@ -204,6 +205,7 @@ class Reveal {
     return Reveal(
       huntMin: (cfg?['huntMin'] as num?)?.toInt(),
       revealEveryMin: (cfg?['revealEveryMin'] as num?)?.toInt(),
+      revealSec: (cfg?['revealSec'] as num?)?.toInt(),
       phase: m['phase'] as String,
       result: m['result'] == null ? null : GameResult.fromMap(m['result'] as Map<Object?, Object?>),
       circle: c == null ? null : Circle.fromMap(c),
@@ -278,12 +280,51 @@ class GameException implements Exception {
   String toString() => message;
 }
 
-/// Paramètres de partie par défaut et bornes (en minutes) ; mêmes valeurs que
+/// Paramètres de partie par défaut et bornes ; mêmes valeurs que
 /// functions/schedule.js et firestore.rules, qui font foi côté serveur.
 const defaultHuntMin = 90;
 const defaultRevealEveryMin = 10;
+const defaultLastRevealEveryMin = 3;
+const defaultRevealSec = 15;
+const defaultDiameter1M = 300; // première moitié de la chasse
+const defaultDiameter2M = 200; // seconde moitié
+const defaultDiameter3M = 100; // dernier quart d'heure
 const huntMinRange = (20, 240);
 const revealEveryMinRange = (5, 30);
+const lastRevealEveryMinRange = (2, 30);
+const revealSecRange = (5, 60);
+const diameterMRange = (50, 1000);
+
+/// Réglages choisis à la création d'une partie.
+class GameSettings {
+  const GameSettings({
+    this.huntMin = defaultHuntMin,
+    this.revealEveryMin = defaultRevealEveryMin,
+    this.lastRevealEveryMin = defaultLastRevealEveryMin,
+    this.revealSec = defaultRevealSec,
+    this.diameter1M = defaultDiameter1M,
+    this.diameter2M = defaultDiameter2M,
+    this.diameter3M = defaultDiameter3M,
+  });
+
+  final int huntMin;
+  final int revealEveryMin;
+  final int lastRevealEveryMin;
+  final int revealSec;
+  final int diameter1M;
+  final int diameter2M;
+  final int diameter3M;
+
+  Map<String, int> toMap() => {
+        'huntMin': huntMin,
+        'revealEveryMin': revealEveryMin,
+        'lastRevealEveryMin': lastRevealEveryMin,
+        'revealSec': revealSec,
+        'diameter1M': diameter1M,
+        'diameter2M': diameter2M,
+        'diameter3M': diameter3M,
+      };
+}
 
 /// Rayon de la zone de jeu (mètres) ; mêmes bornes que functions/zone.js et firestore.rules.
 const defaultZoneRadiusM = 750;
@@ -386,7 +427,7 @@ class GameService {
     await _userDoc(uid).set(profile.toMap());
   }
 
-  Future<String> createGame(PlayerProfile profile, {int huntMin = defaultHuntMin, int revealEveryMin = defaultRevealEveryMin}) async {
+  Future<String> createGame(PlayerProfile profile, [GameSettings settings = const GameSettings()]) async {
     final uid = await ensureSignedIn();
     await saveProfile(profile);
     for (var attempt = 0; attempt < 10; attempt++) {
@@ -399,8 +440,7 @@ class GameService {
             'hostUid': uid,
             'fugitiveUid': null,
             'status': 'lobby',
-            'huntMin': huntMin,
-            'revealEveryMin': revealEveryMin,
+            ...settings.toMap(),
             'createdAt': FieldValue.serverTimestamp(),
           });
           tx.set(ref.collection('players').doc(uid), {

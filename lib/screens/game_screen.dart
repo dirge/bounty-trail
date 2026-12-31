@@ -20,7 +20,7 @@ import '../widgets/location_disclosure.dart';
 import '../widgets/power_panel.dart';
 
 /// Partie en cours : envoie ma position et, pour un chasseur, affiche le cercle
-/// du fugitif pendant les apparitions (30 s, intervalle réglé à la création, règles v0.4 §5).
+/// du fugitif pendant les apparitions (durée et intervalle réglés à la création, règles v0.11 §5).
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key, required this.service, required this.code, required this.isFugitive, this.location, this.vibration = const VibrationService(), this.battery = const BatteryService()});
 
@@ -641,12 +641,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   Widget _header(Reveal? r) {
-    GameHeader header(String title, {String? value, int? ring, int ringTotal = 30, String? detail, bool danger = false}) => GameHeader(
+    GameHeader header(String title, {String? value, int? ring, int? ringTotal, String? detail, bool danger = false}) => GameHeader(
           isFugitive: widget.isFugitive,
           title: title,
           value: value,
           ringSeconds: ring,
-          ringTotal: ringTotal,
+          ringTotal: ringTotal ?? r?.revealSec ?? defaultRevealSec,
           detail: detail,
           danger: danger,
           trailing: r?.phase == 'hunt' && r?.huntEndsAt != null
@@ -796,6 +796,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (r.nextRevealAt == null) return 'Le cercle ne réapparaîtra plus avant la fin.';
     return widget.isFugitive
         ? 'Les chasseurs ne voient pas ton cercle en ce moment.'
-        : 'Le cercle restera visible 30 secondes.';
+        : 'Le cercle restera visible ${r.revealSec ?? defaultRevealSec} secondes.';
   }
 }

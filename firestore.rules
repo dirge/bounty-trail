@@ -39,17 +39,31 @@ service cloud.firestore {
         && z.radiusM is number && z.radiusM >= 250 && z.radiusM <= 1500;
     }
 
+    // Réglage de partie absent, ou entier dans les bornes.
+    function optionalInt(key, min, max) {
+      return !(key in request.resource.data)
+        || (request.resource.data[key] is int
+            && request.resource.data[key] >= min && request.resource.data[key] <= max);
+    }
+
     match /games/{code} {
       // Lecture d'une partie par son code seulement (pas de liste).
       allow get: if signedIn();
       allow create: if signedIn()
         && code.matches('[A-Z]{4}')
-        && request.resource.data.keys().hasOnly(['hostUid', 'fugitiveUid', 'status', 'createdAt', 'huntMin', 'revealEveryMin'])
+        && request.resource.data.keys().hasOnly(['hostUid', 'fugitiveUid', 'status', 'createdAt', 'huntMin', 'revealEveryMin',
+            'lastRevealEveryMin', 'revealSec', 'diameter1M', 'diameter2M', 'diameter3M'])
         // Paramètres de partie : entiers dans les mêmes bornes que functions/schedule.js.
         && request.resource.data.huntMin is int
         && request.resource.data.huntMin >= 20 && request.resource.data.huntMin <= 240
         && request.resource.data.revealEveryMin is int
         && request.resource.data.revealEveryMin >= 5 && request.resource.data.revealEveryMin <= 30
+        // Facultatifs : une ancienne version de l'appli ne les envoie pas.
+        && optionalInt('lastRevealEveryMin', 2, 30)
+        && optionalInt('revealSec', 5, 60)
+        && optionalInt('diameter1M', 50, 1000)
+        && optionalInt('diameter2M', 50, 1000)
+        && optionalInt('diameter3M', 50, 1000)
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.status == 'lobby'
         && request.resource.data.fugitiveUid == null;

@@ -2,14 +2,14 @@
 
 Chasse à l'homme réelle géolocalisée (1 fugitif, 2-3 chasseurs). MVP Android en Flutter + Firebase, cartes OpenStreetMap.
 
-Les règles complètes (v0.4, brouillon) sont dans [`docs/regles-du-jeu.docx`](docs/regles-du-jeu.docx).
+Les règles complètes (v0.11, brouillon) sont dans [`docs/regles-du-jeu.docx`](docs/regles-du-jeu.docx).
 
 ## Fonctionnement
 
-1. L'organisateur crée une partie et règle la durée de la chasse (20 à 240 min, 90 par défaut) et l'intervalle entre les apparitions (5 à 30 min, 10 par défaut).
+1. L'organisateur crée une partie et règle la durée de la chasse (20 à 240 min, 90 par défaut), l'intervalle entre les apparitions (5 à 30 min, 10 par défaut ; 3 min au dernier quart d'heure), leur durée (15 s par défaut) et le diamètre du cercle.
 2. Les autres joueurs rejoignent la salle d'attente avec le code à 4 lettres ; l'organisateur choisit le fugitif et lance la partie, une fois la localisation active sur tous les téléphones.
 3. La chasse commence dès le lancement : chacun part de là où il se trouve, sans avance pour le fugitif.
-4. Pendant la chasse, un cercle contenant le fugitif apparaît 30 s sur la carte des chasseurs, à intervalle régulier. Il rétrécit au fil de la partie (300, 250, puis 150 m de diamètre) et apparaît toutes les 5 min en fin de chasse.
+4. Pendant la chasse, un cercle contenant le fugitif apparaît brièvement sur la carte des chasseurs, à intervalle régulier. Il rétrécit au fil de la partie (300, 200, puis 100 m de diamètre par défaut) et apparaît plus souvent en fin de chasse.
 
 La position continue d'être envoyée en arrière-plan, grâce à un service de premier plan Android.
 

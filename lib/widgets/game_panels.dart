@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../game_result.dart';
-import '../services/game_service.dart' show CaptureRequest;
+import '../services/game_service.dart' show CaptureRequest, defaultRevealSec;
 import '../theme.dart';
 
 /// Rôle du joueur, dans sa couleur.
@@ -32,7 +32,7 @@ class GameHeader extends StatelessWidget {
     required this.title,
     this.value,
     this.ringSeconds,
-    this.ringTotal = 30,
+    this.ringTotal = defaultRevealSec,
     this.detail,
     this.trailing,
     this.danger = false,
@@ -42,7 +42,7 @@ class GameHeader extends StatelessWidget {
   final String title;
   final String? value;
   final int? ringSeconds;
-  final int ringTotal; // durée complète de l'anneau, en secondes (30 pour une apparition)
+  final int ringTotal; // durée complète de l'anneau, en secondes
   final String? detail;
   final String? trailing;
   final bool danger;
@@ -108,7 +108,7 @@ class GameHeader extends StatelessWidget {
   }
 }
 
-/// Anneau qui se vide pendant une apparition (30 s, REVEAL_WINDOW_MS dans functions/schedule.js)
+/// Anneau qui se vide pendant une apparition (durée réglée à la création de la partie)
 /// ou pendant les 10 s laissées au fugitif pour répondre à une capture.
 class _Ring extends StatelessWidget {
   const _Ring({required this.seconds, required this.total, required this.size, required this.danger});
