@@ -19,6 +19,9 @@ const _dir = String.fromEnvironment('SCREENSHOTS_DIR');
 // `--dart-define=SCREENSHOTS_PLAY=true` donne du 9:16 en 1080×1920 (405×720 à 8/3).
 const _play = bool.fromEnvironment('SCREENSHOTS_PLAY');
 const _scale = _play ? 8 / 3 : 1.0;
+// `--dart-define=SCREENSHOTS_FOLD=true` : captures pour appareils pliables
+// (déplié 1:1 et 4:3, écran extérieur plié 10:16, plus un 3:4), voir `fold` ci-dessous.
+const _fold = bool.fromEnvironment('SCREENSHOTS_FOLD');
 
 Future<void> _loadFont(String family, List<String> paths) async {
   final loader = FontLoader(family);
@@ -42,11 +45,11 @@ Future<void> _loadFonts() async {
   await _loadFont('MaterialIcons', ['$fonts/MaterialIcons-Regular.otf']);
 }
 
-Future<void> _shoot(WidgetTester tester, GlobalKey key, String name) async {
+Future<void> _shoot(WidgetTester tester, GlobalKey key, String name, {double scale = _scale}) async {
   await tester.runAsync(() async {
     final boundary =
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: _scale);
+    final image = await boundary.toImage(pixelRatio: scale);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     await Directory(_dir).create(recursive: true);
     await File('$_dir/$name.png').writeAsBytes(data!.buffer.asUint8List());
@@ -56,7 +59,68 @@ Future<void> _shoot(WidgetTester tester, GlobalKey key, String name) async {
 void main() {
   final skip = _dir.isEmpty;
 
-  testWidgets('captures des écrans principaux', skip: skip, (tester) async {
+  testWidgets('captures pliables', skip: skip || !_fold, (tester) async {
+    await tester.runAsync(_loadFonts);
+    HuntMap.neutralBackground = true;
+    addTearDown(() => HuntMap.neutralBackground = false);
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+
+    final key = GlobalKey();
+    final service = PreviewGameService();
+
+    Future<void> open(Size size, String name, Duration elapsed,
+        {bool fugitive = false, String phase = 'hunt'}) async {
+      tester.view.physicalSize = size;
+      await service.setFugitive('DEMO', fugitive ? 'me' : 'alice');
+      service.jumpTo(elapsed, phase: phase);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(),
+            home: GameScreen(key: ValueKey(name), service: service, code: 'DEMO', isFugitive: fugitive),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    // Tailles logiques ; l'échelle donne des PNG de 1920 px sur le grand côté.
+    const unfolded11 = Size(960, 960); // déplié, 1:1 -> 1920×1920
+    const unfolded43 = Size(960, 720); // déplié, 4:3 -> 1920×1440
+    const unfolded34 = Size(720, 960); // déplié en portrait, 3:4 -> 1440×1920
+    const outer1016 = Size(450, 720); // écran extérieur plié, 10:16 -> 1200×1920 (8/3)
+
+    await open(unfolded11, 'p1', const Duration(seconds: 42));
+    await _shoot(tester, key, 'pliable-01-deplie-1x1-cercle', scale: 2);
+    await tester.tap(find.textContaining('Indices ·'));
+    await tester.pump();
+    await _shoot(tester, key, 'pliable-02-deplie-1x1-indices', scale: 2);
+
+    await open(unfolded43, 'p3', const Duration(seconds: 42));
+    await _shoot(tester, key, 'pliable-03-deplie-4x3-cercle', scale: 2);
+    await open(unfolded43, 'p4', const Duration(seconds: 20), fugitive: true);
+    await tester.tap(find.text('Capacités'));
+    await tester.pump();
+    await _shoot(tester, key, 'pliable-04-deplie-4x3-capacites', scale: 2);
+
+    await open(outer1016, 'p5', const Duration(seconds: 42));
+    await _shoot(tester, key, 'pliable-05-exterieur-10x16-cercle', scale: 8 / 3);
+    await tester.tap(find.textContaining('Indices ·'));
+    await tester.pump();
+    await _shoot(tester, key, 'pliable-06-exterieur-10x16-indices', scale: 8 / 3);
+
+    await open(unfolded34, 'p7', const Duration(minutes: 90), phase: 'over');
+    await _shoot(tester, key, 'pliable-07-deplie-3x4-fin-de-partie', scale: 2);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('captures des écrans principaux', skip: skip || _fold, (tester) async {
     await tester.runAsync(_loadFonts);
     HuntMap.neutralBackground = true;
     addTearDown(() => HuntMap.neutralBackground = false);
