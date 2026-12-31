@@ -86,3 +86,5 @@ avant de filmer. Utiliser l'enregistreur d'écran d'Android.
 ## Visuels à fournir
 
 Icône 512×512, image de présentation 1024×500, au moins deux captures d'écran de téléphone.
+
+Captures de téléphone (1080×1920, PNG sans transparence) : `docs/play-store/capture-*.png`. Pour les régénérer : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin --dart-define=SCREENSHOTS_PLAY=true`. Ce sont les écrans du mode aperçu (données fictives), pas de vraies parties.

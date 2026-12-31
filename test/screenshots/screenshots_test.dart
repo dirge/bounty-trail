@@ -15,6 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _dir = String.fromEnvironment('SCREENSHOTS_DIR');
+// Taille logique et échelle : par défaut 412×800 en 1×. Pour le Play Store,
+// `--dart-define=SCREENSHOTS_PLAY=true` donne du 9:16 en 1080×1920 (405×720 à 8/3).
+const _play = bool.fromEnvironment('SCREENSHOTS_PLAY');
+const _scale = _play ? 8 / 3 : 1.0;
 
 Future<void> _loadFont(String family, List<String> paths) async {
   final loader = FontLoader(family);
@@ -42,7 +46,7 @@ Future<void> _shoot(WidgetTester tester, GlobalKey key, String name) async {
   await tester.runAsync(() async {
     final boundary =
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: 1);
+    final image = await boundary.toImage(pixelRatio: _scale);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     await Directory(_dir).create(recursive: true);
     await File('$_dir/$name.png').writeAsBytes(data!.buffer.asUint8List());
@@ -56,7 +60,7 @@ void main() {
     await tester.runAsync(_loadFonts);
     HuntMap.neutralBackground = true;
     addTearDown(() => HuntMap.neutralBackground = false);
-    tester.view.physicalSize = const Size(412, 800);
+    tester.view.physicalSize = _play ? const Size(405, 720) : const Size(412, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
