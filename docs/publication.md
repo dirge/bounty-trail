@@ -33,12 +33,14 @@ l'artefact `bounty-trail-release-aab` (gardé 3 jours) et l'envoyer dans la Play
 
 ## 4. Déclarer les empreintes (sinon la connexion Google échoue)
 
-Deux empreintes SHA-1 à ajouter dans Firebase (Paramètres du projet > application Android) **et**
+Les empreintes SHA-1 à ajouter dans Firebase (Paramètres du projet > application Android) **et**
 dans la restriction Android de la clé API (Google Cloud > API et services > Identifiants) :
 
 - celle de la clé de publication, affichée par le build ;
-- celle de la clé de signature de Google Play (Play Console > Intégrité de l'application), qui
-  signe l'appli que les testeurs installent. C'est la plus importante.
+- celles des clés de signature de Google Play, qui signent l'appli que les testeurs installent. Ce
+  sont les plus importantes. La signature étant hybride, il y en a **trois** (classique,
+  post-quantique, et classique pour les anciens Android) : Play Console > Signature d'application >
+  « Copier toutes les empreintes de certificat » (SHA-1). Ne pas prendre la clé d'importation.
 
 Puis télécharger le nouveau `google-services.json`, remplacer `android/app/google-services.json`
 et reconstruire.
