@@ -17,7 +17,7 @@ La logique du cercle et des indices tourne **côté serveur** (Cloud Functions).
 ## Commandes
 - App : `flutter pub get`, `flutter analyze`, `flutter test`, `flutter run`.
 - **Mode aperçu** (données fictives, sans Firebase ni GPS) : `flutter run -d chrome --dart-define=UI_PREVIEW=true`.
-- Captures d'écran locales : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin/dossier`.
+- Captures d'écran locales : `flutter test test/screenshots --dart-define=SCREENSHOTS_DIR=/chemin/dossier`.  Ajouter `--dart-define=SCREENSHOTS_PLAY=true` pour du 1080×1920 (Play Store).
 - Functions : `cd functions && npm install && npm test` (`node --test`, tests dans les `*.test.js`).
 - Déploiement (plan Blaze requis, Simon le lance lui-même) : `firebase deploy --only functions,firestore:rules --project bounty-trail`.
 
