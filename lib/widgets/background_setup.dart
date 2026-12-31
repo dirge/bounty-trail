@@ -43,7 +43,8 @@ Future<void> showBackgroundSetup(BuildContext context, LocationService location)
         'Position en arrière-plan',
         'Le cercle du fugitif n\'existe que si sa position est envoyée, même écran verrouillé. '
             'À l\'étape suivante, choisis « Toujours autoriser » (sur certains téléphones : '
-            '« Autoriser tout le temps »). Ta position n\'est jamais montrée aux autres joueurs.',
+            '« Autoriser tout le temps »). Les chasseurs ne voient que des zones approximatives ; '
+            'ta position exacte n\'est partagée que si tu déclenches l\'alerte.',
         'Continuer',
       )) {
     final granted = await location.requestAlways();
