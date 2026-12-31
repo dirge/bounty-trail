@@ -14,11 +14,43 @@
       },
       "oauth_client": [
         {
+          "client_id": "46424127421-5d10ivkvps4d7rq2f90rme1646p3to58.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.bountytrail.bounty_trail",
+            "certificate_hash": "fc243043b614c5ca987d1c3559e51b8d7c02970b"
+          }
+        },
+        {
+          "client_id": "46424127421-h8pk0j6tfv496qk0c9ktqbt8jcvojm1f.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.bountytrail.bounty_trail",
+            "certificate_hash": "bc8e0f30ab9c9248f0144914913b85750f12be0a"
+          }
+        },
+        {
           "client_id": "46424127421-mat4spdvup3vpaj803gitn84g4brdmsi.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "app.bountytrail.bounty_trail",
             "certificate_hash": "5255e92006e92700fd07f2561e6bab6ec825300e"
+          }
+        },
+        {
+          "client_id": "46424127421-v0523apt0e7lbm7f3ogbg79arusvt6ir.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.bountytrail.bounty_trail",
+            "certificate_hash": "8c58e05f14d5a384aaac87cf89decc770cb929ad"
+          }
+        },
+        {
+          "client_id": "46424127421-vj7e6bjbfu9ik5e8ioab4btm82tvjcbr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.bountytrail.bounty_trail",
+            "certificate_hash": "aa198391b0f91e38f1a6c468f655ae72770fe9c3"
           }
         },
         {
